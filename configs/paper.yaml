@@ -59,7 +59,7 @@ recipes:
   cc_sac:
     {seed: 123, num_env: 28, total_episodes: 100000, episode_len: 200,
      layers: 2, nodes: 64, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, tau: 0.005,
-     ent_coef: auto, target_entropy: auto, ent_coef_min: unknown, buffer_size: 100000,
+     ent_coef: auto, target_entropy: auto, ent_coef_min: 0.01, buffer_size: 100000,
      chunk_len: 200, burn_in: 40, batch_size: 64, learning_starts: 1000, train_freq: 200,
      gradient_steps: 4}
   docking_mamba2_ppo:
@@ -75,7 +75,7 @@ recipes:
   docking_sac:
     {seed: 123, num_env: 28, total_episodes: 200000, episode_len: 100,
      layers: 2, nodes: 128, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, tau: 0.005,
-     ent_coef: auto, target_entropy: auto, ent_coef_min: unknown, buffer_size: 100000,
+     ent_coef: auto, target_entropy: auto, ent_coef_min: 0.01, buffer_size: 100000,
      chunk_len: 100, burn_in: 20, batch_size: 64, learning_starts: 1000, train_freq: 100,
      gradient_steps: 4}
   inspection_ppo:
@@ -88,12 +88,12 @@ recipes:
      layers: 4, nodes: 256, learning_rate: 5.0e-5, lr_type: D, gamma: 0.99, gae_lambda: 0.95,
      clip_range: 0.2, ent_coef: 0.01, target_kl: 0.05, n_epochs: 10, batch_size: 64,
      n_steps: 400, burn_in: 100}
-  inspection_sac:        # W&B didn't record the SAC-specific settings
+  inspection_sac:        # from the checkpoints; W&B logged PPO values for these runs
     {seed: 0, num_env: 64, total_episodes: 100000, episode_len: 400,
-     layers: unknown, nodes: unknown, learning_rate: 5.0e-5, lr_type: C, gamma: 0.99, tau: unknown,
-     ent_coef: 0.01, target_entropy: unknown, ent_coef_min: unknown, buffer_size: unknown,
-     chunk_len: unknown, burn_in: unknown, batch_size: unknown, learning_starts: unknown,
-     train_freq: unknown, gradient_steps: unknown}
+     layers: 3, nodes: 256, learning_rate: 5.0e-5, lr_type: C, gamma: 0.99, tau: 0.005,
+     ent_coef: auto, target_entropy: auto, ent_coef_min: 0.01, buffer_size: 50000,
+     chunk_len: 200, burn_in: 100, batch_size: 64, learning_starts: 5000, train_freq: 200,
+     gradient_steps: 4}
 
 # Network sizes, added to the recipe according to the case's task and network.
 networks:
@@ -135,8 +135,8 @@ cases:
   cc_mamba2_sac:
     {task: cc, network: mamba2, algo: sac, recipe: cc_sac, wandb: 0g4o8bun,
      run: Mamba2SAC_CruiseControl_20260313_135132, published: [3.90, 0.449, 98.8, null],
-     change: {lr_type: C, gradient_steps: 200},
-     note: "stopped at 7.4M of 20M steps"}
+     change: {lr_type: C},
+     note: "stopped at 7.4M of 20M steps; W&B says gradient_steps 200, the model says 4"}
 
   # ---------------------------------------------------------------- docking
   docking_lstm_ppo:
@@ -145,7 +145,8 @@ cases:
   docking_lstm_sac:
     {task: docking, network: lstm, algo: sac, recipe: docking_sac, wandb: c0m5xhc0,
      run: LSTMSAC_Docking_20260316_125053, published: [5.23, 1.05, 98.2, 0.0],
-     change: {lr_type: C, gradient_steps: 50, learning_starts: 5000, ent_coef_min: 0.05}}
+     change: {lr_type: C},
+     note: "W&B says gradient_steps 50, learning_starts 5000, ent_coef_min 0.05; the model says 4, 1000, 0.01"}
   docking_gru_ppo:
     {task: docking, network: gru, algo: ppo, recipe: docking_lstm_gru_ppo, wandb: 2jxoa9jp,
      run: GRUTunedICCBF_Docking_20260310_172543, published: [6.90, 2.47, 98.3, 0.0],
@@ -182,7 +183,7 @@ cases:
     {task: inspection, network: lstm, algo: sac, recipe: inspection_sac,
      run: LSTMSAC_Inspection_20260318_111857, published: [20.1, 11.0, 6.40, 76.5],
      change: {seed: unknown, num_env: unknown, total_episodes: unknown, learning_rate: unknown,
-              lr_type: unknown, gamma: unknown, ent_coef: unknown, hidden_size: unknown},
+              lr_type: unknown, ent_coef: 0.01, ent_coef_min: 0.05, gradient_steps: 50},
      note: "no W&B run exists for this model"}
   inspection_gru_ppo:
     {task: inspection, network: gru, algo: ppo, recipe: inspection_ppo, wandb: i88tldjt,

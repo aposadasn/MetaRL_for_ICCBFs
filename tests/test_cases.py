@@ -52,7 +52,7 @@ def test_wrong_algorithm_is_refused(paper):
         check_model(paper["docking_lstm_sac"], model_config(paper["docking_lstm_ppo"]))
 
 
-@pytest.mark.parametrize("name, why", [("cc_mamba2_ppo", "original"), ("inspection_gru_sac", "nobody recorded")])
+@pytest.mark.parametrize("name, why", [("cc_mamba2_ppo", "original"), ("inspection_lstm_sac", "nobody recorded")])
 def test_training_is_refused(name, why, paper):
     with pytest.raises(PaperError, match=why):
         train.check_ready(paper[name])
