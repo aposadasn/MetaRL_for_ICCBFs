@@ -157,7 +157,7 @@ uv run python -c "import metarl_iccbf; import mamba_ssm; import torch; print('Al
 - High rate of inspection completion rates for learned ICCBFs, with lower fuel consumption
 - Improved robustness compared to untuned ICCBF and naive RL baselines
 
-(See `src/inspection/plot_inspection_results_with_violin.py` for evaluation scripts.)
+(Evaluation: `scripts/run_{cc,docking,inspection}_eval_all.sh`. Figures: `scripts/plot_{cc,docking,inspection}_all.py`.)
 
 ---
 
