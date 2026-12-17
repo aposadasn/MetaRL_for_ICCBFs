@@ -181,8 +181,8 @@ def train_inspection(
     dv_budget_range: tuple = (0.5, 5.0),
 
     # ---- Network architecture ----
-    layers: int = _CFG.layers,
-    nodes: int = _CFG.nodes,
+    layers: Optional[int] = None,
+    nodes: Optional[int] = None,
     activation_fn=activation.Tanh,
 
     # ---- LSTM parameters (ignored when policy_type != "RNN") ----
@@ -191,6 +191,9 @@ def train_inspection(
     shared_lstm: bool = False,
     enable_critic_lstm: bool = True,
 
+    # ---- GRU / LSTM size (policy_type "GRU" or "LSTM") ----
+    hidden_size: Optional[int] = None,
+
     # ---- Mamba2 parameters (only used when policy_type="MAMBA") ----
     mamba_d_model: int = _CFG.mamba_d_model,
     mamba_d_state: int = _CFG.mamba_d_state,
@@ -198,28 +201,29 @@ def train_inspection(
     mamba_expand: int = _CFG.mamba_expand,
     mamba_headdim: int = _CFG.mamba_headdim,
 
-    # ---- Mamba2 burn-in (only MAMBA) ----
-    burn_in: int = _CFG.burn_in,
+    # ---- Burn-in ----
+    burn_in: Optional[int] = None,
 
     # ---- RL hyperparameters ----
     total_episodes: int = 400_000,
-    approx_episode_len: int = _CFG.approx_episode_len,
-    learning_rate: float = _CFG.learning_rate,
+    approx_episode_len: Optional[int] = None,
+    learning_rate: Optional[float] = None,
     lr_type: Literal["C", "D"] = "D",
-    gamma: float = _CFG.gamma,
-    gae_lambda: float = _CFG.gae_lambda,
-    clip_range: float = _CFG.clip_range,
-    ent_coef: float = _CFG.ent_coef,
-    target_kl: Optional[float] = _CFG.target_kl,
-    n_epochs: int = _CFG.n_epochs,
-    batch_size: int = _CFG.batch_size,
-    n_steps: int = _CFG.n_steps,
+    gamma: Optional[float] = None,
+    gae_lambda: Optional[float] = None,
+    clip_range: Optional[float] = None,
+    ent_coef: Optional[float] = None,
+    target_kl: Optional[float] = None,
+    n_epochs: Optional[int] = None,
+    batch_size: Optional[int] = None,
+    n_steps: Optional[int] = None,
     use_sde: bool = False,
 
     # ---- Parallelism ----
     num_env: int = 64,
 
     # ---- SAC-specific (ignored for PPO) ----
+    tau: Optional[float] = None,
     target_entropy: Optional[str] = None,
     ent_coef_min: Optional[float] = None,
     learning_starts: Optional[int] = None,
@@ -229,6 +233,7 @@ def train_inspection(
     train_freq: Optional[int] = None,
 
     # ---- Control ----
+    eval_freq: Optional[int] = None,  # env steps between evaluations (default: 612 for PPO, 10 chunks for SAC)
     trainON: bool = True,
     trainLoad: Union[bool, str] = False,
 
@@ -258,6 +263,45 @@ def train_inspection(
     gc.collect()
 
     enableCBFtunning = (env_type == "iccbf")
+
+    # --------------------------------------------------
+    # Anything not passed in comes from the chosen network's preset
+    # --------------------------------------------------
+    if algo == "sac":
+        if policy_type not in ("MAMBA", "GRU", "LSTM"):
+            raise ValueError("SAC only supports MAMBA, GRU, and LSTM policy types")
+        _cfg = {"MAMBA": inspection_sac_config, "GRU": inspection_gru_sac_config, "LSTM": inspection_lstm_sac_config}[policy_type]()
+    else:
+        _cfg = {"GRU": _GRU_CFG, "LSTM": _LSTM_PPO_CFG}.get(policy_type, _CFG)
+
+    def _pick(value, name):
+        return value if value is not None else getattr(_cfg, name, getattr(_CFG, name, None))
+
+    layers = _pick(layers, "layers")
+    nodes = _pick(nodes, "nodes")
+    hidden_size = _pick(hidden_size, "hidden_size")
+    burn_in = _pick(burn_in, "burn_in")
+    approx_episode_len = _pick(approx_episode_len, "approx_episode_len")
+    learning_rate = _pick(learning_rate, "learning_rate")
+    gamma = _pick(gamma, "gamma")
+    gae_lambda = _pick(gae_lambda, "gae_lambda")
+    clip_range = _pick(clip_range, "clip_range")
+    ent_coef = _pick(ent_coef, "ent_coef")
+    target_kl = _pick(target_kl, "target_kl")
+    n_epochs = _pick(n_epochs, "n_epochs")
+    batch_size = _pick(batch_size, "batch_size")
+    n_steps = _pick(n_steps, "n_steps")
+    if algo == "sac":
+        tau = _pick(tau, "tau")
+        target_entropy = _pick(target_entropy, "target_entropy")
+        ent_coef_min = _pick(ent_coef_min, "ent_coef_min")
+        learning_starts = _pick(learning_starts, "learning_starts")
+        gradient_steps = _pick(gradient_steps, "gradient_steps")
+        buffer_size = _pick(buffer_size, "buffer_size")
+        chunk_len = _pick(chunk_len, "chunk_len")
+        train_freq = _pick(train_freq, "train_freq")
+    if eval_freq is None:
+        eval_freq = 10 * chunk_len if algo == "sac" else _CFG.n_steps
 
     # --------------------------------------------------
     # Learning-rate schedule
@@ -357,55 +401,32 @@ def train_inspection(
     # Model
     # --------------------------------------------------
     if algo == "sac":
-        if policy_type not in ("MAMBA", "GRU", "LSTM"):
-            raise ValueError("SAC only supports MAMBA, GRU, and LSTM policy types")
-
         from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
-
-        if policy_type == "MAMBA":
-            _sac_cfg = inspection_sac_config()
-            _sac_model_type = "mamba2"
-        elif policy_type == "LSTM":
-            _sac_cfg = inspection_lstm_sac_config()
-            _sac_model_type = "lstm"
-        else:  # GRU
-            _sac_cfg = inspection_gru_sac_config()
-            _sac_model_type = "gru"
-
-        # Resolve SAC overrides (CLI args take precedence over config defaults)
-        _ent_coef_min = ent_coef_min if ent_coef_min is not None else _sac_cfg.ent_coef_min
-        _target_entropy = target_entropy if target_entropy is not None else _sac_cfg.target_entropy
-        _learning_starts = learning_starts if learning_starts is not None else _sac_cfg.learning_starts
-        _gradient_steps = gradient_steps if gradient_steps is not None else _sac_cfg.gradient_steps
-        _buffer_size = buffer_size if buffer_size is not None else _sac_cfg.buffer_size
-        _chunk_len = chunk_len if chunk_len is not None else _sac_cfg.chunk_len
-        _train_freq = train_freq if train_freq is not None else _sac_cfg.train_freq
-        _sac_chunk_len = _chunk_len
 
         sac_kwargs = dict(
             env=train_env,
-            model_type=_sac_model_type,
+            model_type={"MAMBA": "mamba2", "GRU": "gru", "LSTM": "lstm"}[policy_type],
             net_arch=dict(pi=[nodes] * layers, qf=[nodes] * layers),
             activation_fn=nn.ReLU,
             learning_rate=lr_schedule,
-            gamma=_sac_cfg.gamma,
-            tau=_sac_cfg.tau,
+            gamma=gamma,
+            tau=tau,
             ent_coef=ent_coef,
-            target_entropy=_target_entropy,
-            ent_coef_min=_ent_coef_min,
-            buffer_size=_buffer_size,
-            chunk_len=_chunk_len,
-            burn_in=_sac_cfg.burn_in,
-            batch_size=_sac_cfg.batch_size,
-            learning_starts=_learning_starts,
-            train_freq=_train_freq,
-            gradient_steps=_gradient_steps,
+            target_entropy=target_entropy,
+            ent_coef_min=ent_coef_min,
+            buffer_size=buffer_size,
+            chunk_len=chunk_len,
+            burn_in=burn_in,
+            batch_size=batch_size,
+            learning_starts=learning_starts,
+            train_freq=train_freq,
+            gradient_steps=gradient_steps,
             seed=seed,
             verbose=1,
         )
 
         if policy_type in ("GRU", "LSTM"):
-            sac_kwargs["hidden_size"] = _sac_cfg.hidden_size
+            sac_kwargs["hidden_size"] = hidden_size
         else:
             sac_kwargs["mamba_d_model"] = mamba_d_model
             sac_kwargs["mamba_d_state"] = mamba_d_state
@@ -461,7 +482,7 @@ def train_inspection(
         model = GRUPPO(
             train_env,
             model_type="gru",
-            hidden_size=_GRU_CFG.hidden_size,
+            hidden_size=hidden_size,
             net_arch=dict(pi=[nodes] * layers, vf=[nodes] * layers),
             activation_fn=nn.Tanh,
             learning_rate=lr_schedule,
@@ -522,23 +543,21 @@ def train_inspection(
     elif policy_type == "LSTM":
         from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as CleanRLRecurrentPPO
 
-        _lstm_lr = LinearSchedule(_LSTM_PPO_CFG.learning_rate, _LSTM_PPO_CFG.learning_rate / 100)
         model = CleanRLRecurrentPPO(
             train_env,
             model_type="lstm",
-            hidden_size=_LSTM_PPO_CFG.hidden_size,
-            net_arch=dict(pi=[_LSTM_PPO_CFG.nodes] * _LSTM_PPO_CFG.layers,
-                          vf=[_LSTM_PPO_CFG.nodes] * _LSTM_PPO_CFG.layers),
+            hidden_size=hidden_size,
+            net_arch=dict(pi=[nodes] * layers, vf=[nodes] * layers),
             activation_fn=nn.Tanh,
-            learning_rate=_lstm_lr,
-            gamma=_LSTM_PPO_CFG.gamma,
-            gae_lambda=_LSTM_PPO_CFG.gae_lambda,
-            clip_range=_LSTM_PPO_CFG.clip_range,
-            ent_coef=_LSTM_PPO_CFG.ent_coef,
-            target_kl=_LSTM_PPO_CFG.target_kl,
-            n_steps=_LSTM_PPO_CFG.n_steps,
-            n_epochs=_LSTM_PPO_CFG.n_epochs,
-            batch_size=_LSTM_PPO_CFG.batch_size,
+            learning_rate=lr_schedule,
+            gamma=gamma,
+            gae_lambda=gae_lambda,
+            clip_range=clip_range,
+            ent_coef=ent_coef,
+            target_kl=target_kl,
+            n_steps=n_steps,
+            n_epochs=n_epochs,
+            batch_size=batch_size,
             morl=morl,
             morl_arch=morl_arch,
             morl_n_objectives=morl_n_objectives,
@@ -550,7 +569,7 @@ def train_inspection(
             popart=popart,
             popart_beta=popart_beta,
             normalize_advantage=True,
-            burn_in=_LSTM_PPO_CFG.burn_in,
+            burn_in=burn_in,
             seed=seed,
             ortho_init=True,
             log_std_init=float(_LSTM_PPO_CFG.log_std_init),
@@ -588,8 +607,8 @@ def train_inspection(
         if algo == "sac":
             from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
             model = RecurrentSAC.load(model_path, env=train_env)
-            model.gradient_steps = _sac_cfg.gradient_steps
-            model.train_freq = _sac_cfg.train_freq
+            model.gradient_steps = gradient_steps
+            model.train_freq = train_freq
         elif policy_type == "MAMBA":
             from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO
             model = Mamba2PPO.load(
@@ -628,7 +647,9 @@ def train_inspection(
             nodes=nodes,
             total_episodes=total_episodes,
             learning_rate=learning_rate,
-            lr_type=lr_type,
+            lr_type=lr_type if algo != "sac" else "C",  # the SAC branch always uses a constant rate
+            hidden_size=hidden_size,
+            burn_in=burn_in,
             num_env=num_env,
             enable_param_randomisation=enable_param_randomisation,
             enableNoise=enableNoise,
@@ -644,17 +665,17 @@ def train_inspection(
         if algo == "sac":
             wandb_config.update(
                 ent_coef=ent_coef,
-                target_entropy=_target_entropy,
-                ent_coef_min=_ent_coef_min,
-                gamma=_sac_cfg.gamma,
-                tau=_sac_cfg.tau,
-                buffer_size=_buffer_size,
-                chunk_len=_chunk_len,
-                burn_in=_sac_cfg.burn_in,
-                batch_size=_sac_cfg.batch_size,
-                learning_starts=_learning_starts,
-                train_freq=_train_freq,
-                gradient_steps=_gradient_steps,
+                target_entropy=target_entropy,
+                ent_coef_min=ent_coef_min,
+                gamma=gamma,
+                tau=tau,
+                buffer_size=buffer_size,
+                chunk_len=chunk_len,
+                burn_in=burn_in,
+                batch_size=batch_size,
+                learning_starts=learning_starts,
+                train_freq=train_freq,
+                gradient_steps=gradient_steps,
             )
         else:
             wandb_config.update(
@@ -699,7 +720,7 @@ def train_inspection(
             model.learn(
                 total_timesteps=total_timesteps,
                 eval_env=eval_env,
-                eval_freq=_sac_chunk_len * 10,
+                eval_freq=eval_freq,
                 n_eval_episodes=5,
                 best_model_save_path=str(log_dir),
                 log_path=str(log_dir),
@@ -718,7 +739,7 @@ def train_inspection(
             model.learn(
                 total_timesteps=total_timesteps,
                 eval_env=eval_env,
-                eval_freq=n_steps,
+                eval_freq=eval_freq,
                 n_eval_episodes=5,
                 best_model_save_path=str(log_dir),
                 log_path=str(log_dir),

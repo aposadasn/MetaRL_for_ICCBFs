@@ -61,31 +61,7 @@ class LinearSchedule:
 
 def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
               init_da: bool, da_order: int, da_vars: int,
-          
-    morl: bool = False,
-    morl_arch: str = "concat",
-    mdmm_entropy: bool = False,
-    mdmm_H_target: float = 1.0,
-    mdmm_H_decay: float = 0.0,
-    popart: bool = False,
-    popart_beta: float = 3e-4,
-
-    morl: bool = False,
-    morl_arch: str = "concat",
-    mdmm_entropy: bool = False,
-    mdmm_H_target: float = 1.0,
-    mdmm_H_decay: float = 0.0,
-    popart: bool = False,
-    popart_beta: float = 3e-4,
-
-    morl: bool = False,
-    morl_arch: str = "concat",
-    mdmm_entropy: bool = False,
-    mdmm_H_target: float = 1.0,
-    mdmm_H_decay: float = 0.0,
-    popart: bool = False,
-    popart_beta: float = 3e-4,
-    adversarial: bool = False, adv_kwargs: Optional[dict] = None):
+              adversarial: bool = False, adv_kwargs: Optional[dict] = None):
     """Factory for SubprocVecEnv. Must create a fresh env per subprocess."""
     def _init():
         # DA must be initialized per-process (process-global state)
@@ -260,13 +236,6 @@ def train_docking_mamba2(
             n_steps=n_steps,
             n_epochs=n_epochs,
             batch_size=batch_size,
-            morl=morl,
-            morl_arch=morl_arch,
-            mdmm_entropy=mdmm_entropy,
-            mdmm_H_target=mdmm_H_target,
-            mdmm_H_decay=mdmm_H_decay,
-            popart=popart,
-            popart_beta=popart_beta,
             normalize_advantage=True,
             burn_in=burn_in,
             seed=seed,
@@ -490,13 +459,6 @@ def train_docking_gru(
             n_steps=n_steps,
             n_epochs=n_epochs,
             batch_size=batch_size,
-            morl=morl,
-            morl_arch=morl_arch,
-            mdmm_entropy=mdmm_entropy,
-            mdmm_H_target=mdmm_H_target,
-            mdmm_H_decay=mdmm_H_decay,
-            popart=popart,
-            popart_beta=popart_beta,
             normalize_advantage=True,
             burn_in=burn_in,
             seed=seed,
@@ -717,13 +679,6 @@ def train_docking_lstm(
             n_steps=n_steps,
             n_epochs=n_epochs,
             batch_size=batch_size,
-            morl=morl,
-            morl_arch=morl_arch,
-            mdmm_entropy=mdmm_entropy,
-            mdmm_H_target=mdmm_H_target,
-            mdmm_H_decay=mdmm_H_decay,
-            popart=popart,
-            popart_beta=popart_beta,
             normalize_advantage=True,
             burn_in=burn_in,
             seed=seed,
@@ -1173,16 +1128,6 @@ def main():
         help="Enable adversarial target rotation.",
     )
 
-
-    # MORL Phase 2 flags
-    parser.add_argument("--morl", action="store_true", help="Enable MORL")
-    parser.add_argument("--morl-arch", choices=["concat", "multi_body"], default="concat")
-    parser.add_argument("--mdmm-entropy", action="store_true")
-    parser.add_argument("--mdmm-H-target", type=float, default=1.0)
-    parser.add_argument("--mdmm-H-decay", type=float, default=0.0)
-    parser.add_argument("--popart", action="store_true")
-    parser.add_argument("--popart-beta", type=float, default=3e-4)
-
     # SAC-specific args
     parser.add_argument(
         "--tau", type=float, default=None,
@@ -1229,15 +1174,6 @@ def main():
         trainLoad=args.load,
         init_da=not args.no_da,
         adversarial=args.adversarial,
-
-        morl=args.morl,
-        morl_arch=args.morl_arch,
-        mdmm_entropy=args.mdmm_entropy,
-        mdmm_H_target=args.mdmm_H_target,
-        mdmm_H_decay=args.mdmm_H_decay,
-        popart=args.popart,
-        popart_beta=args.popart_beta,
-
     )
 
     if args.algo == "sac":
