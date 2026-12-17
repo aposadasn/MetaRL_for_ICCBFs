@@ -45,6 +45,7 @@ dependencies = [
     "scikit-learn>=1.7.1",
     "joblib>=1.4.2",
     "protobuf>=6.30.2",
+    "pyyaml>=6.0",
     "requests>=2.32.4",
     "rich>=14.0.0",
     "tqdm",
@@ -90,3 +91,9 @@ environments = ["sys_platform == 'linux'"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: trains and evaluates briefly; needs a GPU and several minutes"]

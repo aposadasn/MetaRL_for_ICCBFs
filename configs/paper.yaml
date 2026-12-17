@@ -1,0 +1,269 @@
+# Every model in the paper: how it was (or will be) trained, where its files are,
+# and which table or figure it feeds. Used by ./run.
+#
+# Settings are written out in full, because the defaults in
+# recurrent_cleanrl/configs.py have changed since the paper's models were trained.
+#
+#   unknown       nobody recorded this value. `./run eval` prints what the
+#                 checkpoint says; a case with unknowns can't be trained.
+#   waiting_for   needs code that isn't written yet, so the case won't run.
+#   published     what Table 6 says: fuel mean, fuel std, safe %, completion %.
+
+wandb_project: metarl-iccbf
+episodes_per_bank: 5000
+
+tasks:
+  cc:
+    title: Cruise control
+    dt: 0.1
+    tof: 40.0          # evaluation length; training episodes are 20 s
+    bank: outputs/data/cruise_control/cruise_control_episode_bank.npz
+    runs: outputs/cruise_control
+    fuel_unit: N s
+  docking:
+    title: Cooperative docking
+    dt: 0.5
+    tof: 50.0
+    bank: outputs/data/docking/docking_episode_bank.npz
+    runs: outputs/docking
+    fuel_unit: m/s
+  docking_adv:
+    title: Adversarial docking
+    dt: 0.5
+    tof: 100.0
+    bank: outputs/data/docking/docking_episode_bank.npz
+    runs: outputs/docking
+    fuel_unit: m/s
+  inspection:
+    title: Cooperative inspection
+    dt: 10.0
+    tof: 12240.0
+    bank: outputs/data/inspection/inspection_episode_bank.npz
+    runs: outputs/inspection
+    fuel_unit: m/s
+  inspection_adv:
+    title: Adversarial inspection
+    dt: 10.0
+    tof: 12240.0
+    bank: outputs/data/inspection/inspection_episode_bank.npz
+    runs: outputs/inspection
+    fuel_unit: m/s
+
+# learning_rate + lr_type: "C" = constant, "D" = decreases linearly to 1%.
+recipes:
+  cc_ppo:
+    {seed: 123, num_env: 28, total_episodes: 100000, episode_len: 200,
+     layers: 2, nodes: 64, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, gae_lambda: 0.95,
+     clip_range: 0.2, ent_coef: 0.01, target_kl: 0.05, n_epochs: 10, batch_size: 14,
+     n_steps: 200, burn_in: 40}
+  cc_sac:
+    {seed: 123, num_env: 28, total_episodes: 100000, episode_len: 200,
+     layers: 2, nodes: 64, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, tau: 0.005,
+     ent_coef: auto, target_entropy: auto, ent_coef_min: unknown, buffer_size: 100000,
+     chunk_len: 200, burn_in: 40, batch_size: 64, learning_starts: 1000, train_freq: 200,
+     gradient_steps: 4}
+  docking_mamba2_ppo:
+    {seed: 123, num_env: 28, total_episodes: 200000, episode_len: 100,
+     layers: 2, nodes: 128, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, gae_lambda: 0.95,
+     clip_range: 0.2, ent_coef: 0.005, target_kl: 0.05, n_epochs: 10, batch_size: 14,
+     n_steps: 100, burn_in: 20}
+  docking_lstm_gru_ppo:
+    {seed: 123, num_env: 28, total_episodes: 200000, episode_len: 100,
+     layers: 4, nodes: 64, learning_rate: 5.0e-5, lr_type: C, gamma: 0.995, gae_lambda: 0.95,
+     clip_range: 0.1, ent_coef: 0.01, target_kl: 0.02, n_epochs: 10, batch_size: 64,
+     n_steps: 80, burn_in: 20}
+  docking_sac:
+    {seed: 123, num_env: 28, total_episodes: 200000, episode_len: 100,
+     layers: 2, nodes: 128, learning_rate: 3.0e-4, lr_type: D, gamma: 0.995, tau: 0.005,
+     ent_coef: auto, target_entropy: auto, ent_coef_min: unknown, buffer_size: 100000,
+     chunk_len: 100, burn_in: 20, batch_size: 64, learning_starts: 1000, train_freq: 100,
+     gradient_steps: 4}
+  inspection_ppo:
+    {seed: 0, num_env: 64, total_episodes: 100000, episode_len: 400,
+     layers: 3, nodes: 256, learning_rate: 5.0e-5, lr_type: D, gamma: 0.99, gae_lambda: 0.95,
+     clip_range: 0.2, ent_coef: 0.01, target_kl: 0.02, n_epochs: 10, batch_size: 64,
+     n_steps: 612, burn_in: 100}
+  inspection_lstm_ppo:   # W&B shows other values for these runs; the step count confirms these
+    {seed: 0, num_env: 64, total_episodes: 100000, episode_len: 400,
+     layers: 4, nodes: 256, learning_rate: 5.0e-5, lr_type: D, gamma: 0.99, gae_lambda: 0.95,
+     clip_range: 0.2, ent_coef: 0.01, target_kl: 0.05, n_epochs: 10, batch_size: 64,
+     n_steps: 400, burn_in: 100}
+  inspection_sac:        # W&B didn't record the SAC-specific settings
+    {seed: 0, num_env: 64, total_episodes: 100000, episode_len: 400,
+     layers: unknown, nodes: unknown, learning_rate: 5.0e-5, lr_type: C, gamma: 0.99, tau: unknown,
+     ent_coef: 0.01, target_entropy: unknown, ent_coef_min: unknown, buffer_size: unknown,
+     chunk_len: unknown, burn_in: unknown, batch_size: unknown, learning_starts: unknown,
+     train_freq: unknown, gradient_steps: unknown}
+
+# Network sizes, added to the recipe according to the case's task and network.
+networks:
+  cc:
+    mamba2: {mamba_d_model: 32, mamba_d_state: 8, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 32}
+    lstm: {hidden_size: 32}
+    gru: {hidden_size: 32}
+  docking: &docking_networks
+    mamba2: {mamba_d_model: 32, mamba_d_state: 16, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 32}
+    lstm: {hidden_size: 64}
+    gru: {hidden_size: 64}
+  docking_adv: *docking_networks
+  inspection: &inspection_networks
+    mamba2: {mamba_d_model: 64, mamba_d_state: 32, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 64}
+    lstm: {hidden_size: 256}
+    gru: {hidden_size: 256}
+  inspection_adv: *inspection_networks
+
+cases:
+  # ---------------------------------------------------------------- cruise control
+  cc_lstm_ppo:
+    {task: cc, network: lstm, algo: ppo, recipe: cc_ppo, wandb: yf4ftfh0,
+     run: LSTMTunedICCBF_CruiseControl_20260320_102749, published: [4.02, 0.440, 98.8, null]}
+  cc_lstm_sac:
+    {task: cc, network: lstm, algo: sac, recipe: cc_sac, wandb: lixm333q,
+     run: LSTMSAC_CruiseControl_20260315_174623, published: [3.53, 0.497, 98.9, null]}
+  cc_gru_ppo:
+    {task: cc, network: gru, algo: ppo, recipe: cc_ppo, wandb: ay54o2sg,
+     run: GRUTunedICCBF_CruiseControl_20260305_125057, published: [3.29, 0.514, 98.8, null]}
+  cc_gru_sac:
+    {task: cc, network: gru, algo: sac, recipe: cc_sac, wandb: saqy2rp7,
+     run: GRUSAC_CruiseControl_20260314_171131, published: [3.98, 0.416, 99.0, null],
+     change: {total_episodes: 50000},
+     note: "trained for half as many steps as the other cruise control models"}
+  cc_mamba2_ppo:
+    {task: cc, network: mamba2, algo: ppo, recipe: cc_ppo, wandb: ukceypri,
+     run: Mamba2TunedICCBF_CruiseControl_20260225_084139, published: [2.62, 0.355, 98.9, null],
+     change: {batch_size: 7}}
+  cc_mamba2_sac:
+    {task: cc, network: mamba2, algo: sac, recipe: cc_sac, wandb: 0g4o8bun,
+     run: Mamba2SAC_CruiseControl_20260313_135132, published: [3.90, 0.449, 98.8, null],
+     change: {lr_type: C, gradient_steps: 200},
+     note: "stopped at 7.4M of 20M steps"}
+
+  # ---------------------------------------------------------------- docking
+  docking_lstm_ppo:
+    {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, wandb: s49u429l,
+     run: LSTMTunedICCBF_Docking_20260318_133826, published: [7.64, 2.97, 98.3, 0.0]}
+  docking_lstm_sac:
+    {task: docking, network: lstm, algo: sac, recipe: docking_sac, wandb: c0m5xhc0,
+     run: LSTMSAC_Docking_20260316_125053, published: [5.23, 1.05, 98.2, 0.0],
+     change: {lr_type: C, gradient_steps: 50, learning_starts: 5000, ent_coef_min: 0.05}}
+  docking_gru_ppo:
+    {task: docking, network: gru, algo: ppo, recipe: docking_lstm_gru_ppo, wandb: 2jxoa9jp,
+     run: GRUTunedICCBF_Docking_20260310_172543, published: [6.90, 2.47, 98.3, 0.0],
+     change: {lr_type: D}}
+  docking_gru_sac:
+    {task: docking, network: gru, algo: sac, recipe: docking_sac, wandb: 7cmocmkn,
+     run: GRUSAC_Docking_20260315_114158, published: [7.39, 1.63, 4.80, 2.20],
+     change: {total_episodes: 50000},
+     note: "trained for a quarter as many steps as the other docking models"}
+  docking_mamba2_ppo:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, wandb: ksomsw9d,
+     run: Mamba2TunedICCBF_Docking_20260226_091304, published: [6.26, 1.70, 97.9, 95.0]}
+  docking_mamba2_sac:
+    {task: docking, network: mamba2, algo: sac, recipe: docking_sac, wandb: kk44r1d9,
+     run: Mamba2SAC_Docking_20260313_161101, published: [6.06, 1.88, 98.3, 48.6]}
+
+  docking_adv_lstm_ppo:
+    {task: docking_adv, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, wandb: j3d4w78v,
+     run: LSTMTunedICCBF_Docking_20260319_170531_Adversarial_TOF_100, published: [6.77, 2.92, 95.6, 95.1]}
+  docking_adv_gru_ppo:
+    {task: docking_adv, network: gru, algo: ppo, recipe: docking_lstm_gru_ppo, wandb: fqjbwt11,
+     run: GRUTunedICCBF_Docking_20260322_175356_Adversarial, published: [7.24, 2.68, 88.3, 74.3],
+     change: {lr_type: D}}
+  docking_adv_mamba2_ppo:
+    {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, wandb: 64sl0uah,
+     run: Mamba2TunedICCBF_Docking_20260322_175522_Adversarial, published: [5.18, 1.87, 95.4, 95.2]}
+
+  # ---------------------------------------------------------------- inspection (trained without noise)
+  # Table 6's "Safe" column for inspection is really the share of episodes with full coverage.
+  inspection_lstm_ppo:
+    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, wandb: lhizt7my,
+     run: LSTMTunedICCBF_Inspection_20260427_203555, published: [8.31, 4.30, 94.4, 97.7]}
+  inspection_lstm_sac:
+    {task: inspection, network: lstm, algo: sac, recipe: inspection_sac,
+     run: LSTMSAC_Inspection_20260318_111857, published: [20.1, 11.0, 6.40, 76.5],
+     change: {seed: unknown, num_env: unknown, total_episodes: unknown, learning_rate: unknown,
+              lr_type: unknown, gamma: unknown, ent_coef: unknown, hidden_size: unknown},
+     note: "no W&B run exists for this model"}
+  inspection_gru_ppo:
+    {task: inspection, network: gru, algo: ppo, recipe: inspection_ppo, wandb: i88tldjt,
+     run: GRUTunedICCBF_Inspection_20260312_122626, published: [9.69, 4.24, 67.8, 98.1]}
+  inspection_gru_sac:
+    {task: inspection, network: gru, algo: sac, recipe: inspection_sac, wandb: nwup423u,
+     run: GRUSAC_Inspection_20260315_114414, published: [20.7, 21.9, 0.0, 37.4]}
+  inspection_mamba2_ppo:
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, wandb: 8m2u6x1i,
+     run: Mamba2TunedICCBF_Inspection_20260304_145728, published: [6.59, 1.38, 99.4, 99.6]}
+  inspection_mamba2_sac:
+    {task: inspection, network: mamba2, algo: sac, recipe: inspection_sac, wandb: 605k099x,
+     run: Mamba2SAC_Inspection_20260313_181827, published: [9.20, 6.78, 0.0, 27.7]}
+
+  inspection_adv_lstm_ppo:
+    {task: inspection_adv, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, wandb: 1jyszvm7,
+     run: LSTMTunedICCBF_Inspection_20260523_114917_Adversarial, published: [7.79, 2.80, 95.6, 98.4]}
+  inspection_adv_gru_ppo:
+    {task: inspection_adv, network: gru, algo: ppo, recipe: inspection_ppo, wandb: hbb09wuj,
+     run: GRUTunedICCBF_Inspection_20260324_083604_Adversarial, published: [9.69, 4.24, 67.8, 98.1],
+     note: "Table 6 repeats the cooperative inspection numbers in this row by mistake"}
+  inspection_adv_mamba2_ppo:
+    {task: inspection_adv, network: mamba2, algo: ppo, recipe: inspection_ppo, wandb: ehwqrbua,
+     run: Mamba2TunedICCBF_Inspection_20260606_154851_Adversarial, published: [5.29, 1.37, 99.0, 99.4],
+     change: {learning_rate: 1.0e-4, target_kl: 0.05}}
+
+  # ================================================================ new runs for the revision
+  # Does "only Mamba2 docks reliably" come from the network or from its training settings?
+  docking_lstm_mamba2_settings:
+    {task: docking, network: lstm, algo: ppo, recipe: docking_mamba2_ppo,
+     note: "LSTM trained with Mamba2's settings"}
+
+  # Inspection trained with the noise the paper describes.
+  inspection_mamba2_noise:
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true,
+     waiting_for: "thrust noise that matches Eq. 27"}
+  inspection_lstm_noise:
+    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true,
+     waiting_for: "thrust noise that matches Eq. 27"}
+
+  # Reviewer Q2: the same training without the safety filter.
+  docking_mamba2_unfiltered:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
+     waiting_for: "a switch to turn the filter off"}
+  docking_adv_mamba2_unfiltered:
+    {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
+     waiting_for: "a switch to turn the filter off"}
+  inspection_mamba2_unfiltered:
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false,
+     waiting_for: "a switch to turn the filter off, and thrust noise that matches Eq. 27"}
+  docking_lstm_unfiltered:
+    {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false,
+     waiting_for: "a switch to turn the filter off"}
+  docking_adv_lstm_unfiltered:
+    {task: docking_adv, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false,
+     waiting_for: "a switch to turn the filter off"}
+  inspection_lstm_unfiltered:
+    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true, filter: false,
+     waiting_for: "a switch to turn the filter off, and thrust noise that matches Eq. 27"}
+
+tables:
+  main:          # Table 6, tab:coop_uncoop_summary
+    - {title: Cruise control, cases: [cc_lstm_ppo, cc_lstm_sac, cc_gru_ppo, cc_gru_sac, cc_mamba2_ppo, cc_mamba2_sac]}
+    - {title: Cooperative docking, cases: [docking_lstm_ppo, docking_lstm_sac, docking_gru_ppo, docking_gru_sac, docking_mamba2_ppo, docking_mamba2_sac]}
+    - {title: Cooperative inspection, cases: [inspection_lstm_ppo, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_ppo, inspection_mamba2_sac]}
+    - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
+    - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
+  unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter]
+    - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered]}
+    - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered]}
+    - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered]}
+
+# File names are the ones paper.tex loads.
+figures:
+  meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, inspection_lstm_ppo, inspection_gru_ppo, inspection_mamba2_ppo]}
+  meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
+  cc_all_ppo_main.png: {plot: rollouts, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo]}
+  cc_all_sac_main.png: {plot: rollouts, cases: [cc_lstm_sac, cc_gru_sac, cc_mamba2_sac]}
+  docking_all_ppo_grid.png: {plot: rollouts, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo]}
+  docking_all_sac_grid.png: {plot: rollouts, cases: [docking_lstm_sac, docking_gru_sac, docking_mamba2_sac]}
+  docking_all_adversarial_ppo_grid.png: {plot: rollouts, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
+  inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_ppo, inspection_gru_ppo, inspection_mamba2_ppo]}
+  inspection_all_sac_main.png: {plot: rollouts, cases: [inspection_lstm_sac, inspection_gru_sac, inspection_mamba2_sac]}
+  inspection_all_adversarial_ppo_main.png: {plot: rollouts, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}

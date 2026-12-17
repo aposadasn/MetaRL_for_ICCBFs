@@ -4,16 +4,6 @@ import time
 import glob
 import numpy as np
 
-# Compatibility shim: models saved with numpy 2.x reference numpy._core,
-# which doesn't exist in numpy 1.x. Alias it to numpy.core so cloudpickle
-# can deserialize the model data.
-if not hasattr(np, "_core"):
-    import numpy.core as _numpy_core
-    np._core = _numpy_core
-    sys.modules.setdefault("numpy._core", _numpy_core)
-    sys.modules.setdefault("numpy._core.numeric", _numpy_core.numeric)
-    sys.modules.setdefault("numpy._core.multiarray", _numpy_core.multiarray)
-
 import multiprocessing as mp
 import queue as pyqueue
 from dataclasses import dataclass
@@ -29,6 +19,19 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 
 # stable_baselines3 imports deferred to _init_worker()
+
+
+def _allow_numpy2_models():
+    """Let numpy 1.x load SB3 models saved with numpy 2.x, which refer to numpy._core.
+
+    Only for SB3's pickled models: doing this before scipy is imported breaks that import.
+    """
+    if not hasattr(np, "_core"):
+        import numpy.core as _numpy_core
+        np._core = _numpy_core
+        sys.modules.setdefault("numpy._core", _numpy_core)
+        sys.modules.setdefault("numpy._core.numeric", _numpy_core.numeric)
+        sys.modules.setdefault("numpy._core.multiarray", _numpy_core.multiarray)
 
 
 # ------------------- Globals in each worker -------------------
@@ -65,8 +68,10 @@ def _init_worker(progress_q, cfg):
         from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as CleanRLRecurrentPPO
         _MODEL = CleanRLRecurrentPPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type == "RNN":
+        _allow_numpy2_models()
         _MODEL = RecurrentPPO.load(cfg.model_path, device=cfg.device)
     else:
+        _allow_numpy2_models()
         _MODEL = PPO.load(cfg.model_path, device=cfg.device)
     _ENV = EnvCls(dt=cfg.dt, deterministic=True)
 
@@ -289,6 +294,6 @@ def evaluate_parallel(cfg: EvalConfig):
         "steps_taken": steps_taken,
         "ics": ics,
         "model_path": np.array([cfg.model_path], dtype=object),
-    })
+    }, do_compression=True)
     print("Saved:", out_path)
     return out_path

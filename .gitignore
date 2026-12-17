@@ -32,6 +32,9 @@ ENV/
 .env
 .env.*
 
+# Solver licence
+mosek.lic
+
 # OS
 .DS_Store
 Thumbs.db

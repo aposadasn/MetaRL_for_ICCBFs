@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The paper's command. Try: ./run status
+# Uses $PYTHON if set, otherwise the iccbf conda environment.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+python="${PYTHON:-$HOME/miniconda3/envs/iccbf/bin/python}"
+[ -x "$(command -v "$python")" ] || { echo "No Python at $python. Set PYTHON to the one to use."; exit 1; }
+export METARL_ROOT="$here" PYTHONPATH="$here/src" PYTHONUNBUFFERED=1
+# One thread per process: training and evaluation already run many processes.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+cd "$here" && exec "$python" -m metarl_iccbf.paper "$@"

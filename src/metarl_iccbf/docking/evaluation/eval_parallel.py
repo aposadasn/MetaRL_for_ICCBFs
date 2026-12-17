@@ -451,6 +451,6 @@ def evaluate_parallel(cfg: EvalConfig):
         "model_path": np.array([cfg.model_path], dtype=object),
         "ics_path": np.array([cfg.ics_path], dtype=object),
         "policy_type": np.array([cfg.policy_type], dtype=object),
-    })
+    }, do_compression=True)
     print("Saved:", out_path)
     return out_path

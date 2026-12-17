@@ -135,6 +135,61 @@ uv run python -c "import metarl_iccbf; import mamba_ssm; import torch; print('Al
 
 ---
 
+## Running the paper's models
+
+Every model in the paper is listed in `configs/paper.yaml` with its full settings, its files, and the table or figure it feeds. One command runs them:
+
+```bash
+./run status                          # every model: trained? evaluated?
+./run show docking_mamba2_ppo         # one model's settings and files
+./run train docking_lstm_mamba2_settings --gpu 5
+./run eval docking_mamba2_ppo --gpu 4 # on the paper's 5000 episodes
+./run queue CASE CASE ... --gpu 5     # train and evaluate several in order
+./run report                          # build the tables and figures
+```
+
+It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the project folder or in `media/`, or set `MOSEKLM_LICENSE_FILE`. Git ignores the file. The command uses the `iccbf` conda environment; set `PYTHON` to use another one.
+
+**Try it first.** `./run train CASE --quick` does one short learning step, and `./run eval CASE --episodes 8` evaluates a few episodes. Both save to `outputs/paper_quick/`, which the report never reads.
+
+**Training** needs a clean commit. The run uses its own copy of that commit, so you can keep editing while it trains. Training logs to Weights & Biases unless you add `--no-wandb`. Long runs should go in `tmux`.
+
+**It stops instead of guessing** when a model or episode bank is missing, when a bank doesn't have 5000 episodes, or when a model's settings differ from `configs/paper.yaml`.
+
+| What | Where |
+|---|---|
+| Trained models | `outputs/<task>/<run name>/best_model.zip` |
+| Evaluation results | `outputs/paper_results/<case>/`: `summary.json` and `episodes.mat` |
+| Tables and figures | `outputs/paper_results/report/` |
+
+To add a model, add a case to `configs/paper.yaml` and commit it.
+
+### Tests
+
+```bash
+python -m pytest           # about 20 seconds
+python -m pytest -m slow   # trains and evaluates briefly; needs a GPU and several minutes
+```
+
+The fast tests include a check that each environment still behaves as it did when the paper's models were trained.
+
+### Where the code is
+
+Each task has the same files, in `src/metarl_iccbf/{cruise_control,docking,inspection}/`:
+
+| File | Contents |
+|---|---|
+| `env.py` | the training and evaluation environment |
+| `barriers.py` | the safety constraints |
+| `dynamics.py` | equations of motion (docking and inspection; cruise control has them in `env.py`) |
+| `plots.py` | trajectory figures |
+| `make_bank.py` | creates a bank of evaluation episodes |
+| `training/`, `evaluation/` | the trainer and evaluator |
+
+The networks and the PPO and SAC training code are in `src/metarl_iccbf/recurrent_cleanrl/`, and the `./run` command is in `src/metarl_iccbf/paper/`.
+
+---
+
 ## Key Contributions
 
 - **Meta-RL tuning of ICCBF decay parameters**
@@ -157,7 +212,7 @@ uv run python -c "import metarl_iccbf; import mamba_ssm; import torch; print('Al
 - High rate of inspection completion rates for learned ICCBFs, with lower fuel consumption
 - Improved robustness compared to untuned ICCBF and naive RL baselines
 
-(Evaluation: `scripts/run_{cc,docking,inspection}_eval_all.sh`. Figures: `scripts/plot_{cc,docking,inspection}_all.py`.)
+(`./run report` builds the paper's tables and figures.)
 
 ---
 

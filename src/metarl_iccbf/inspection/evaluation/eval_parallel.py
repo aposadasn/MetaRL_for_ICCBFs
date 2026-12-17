@@ -518,6 +518,6 @@ def evaluate_parallel(cfg: EvalConfig) -> str:
         "policy_type": np.array([cfg.policy_type], dtype=object),
         "dt": np.array([cfg.dt], dtype=np.float64),
         "TOF": np.array([cfg.TOF], dtype=np.float64),
-    })
+    }, do_compression=True)
     print(f"Saved: {out_path}")
     return out_path
