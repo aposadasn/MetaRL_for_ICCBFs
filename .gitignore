@@ -51,3 +51,5 @@ ResultsEval/
 *.mjlog
 
 .claude/
+# Local notes
+CLAUDE.md
