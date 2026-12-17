@@ -1,5 +1,5 @@
 """
-inspection/make_fixed_ics.py
+inspection/make_bank.py
 
 Fixed episode-bank generator for the Inspection environment.
 
@@ -20,8 +20,7 @@ from __future__ import annotations
 import numpy as np
 
 # Uses the same sun-direction utility as your env / paper sampler.
-# Your Inspection codebase already imports this as: `from Observation import ObservationModel`
-from inspection.Observation import ObservationModel
+from metarl_iccbf.inspection.observation import ObservationModel
 
 
 def _sun_direction(theta_s: float) -> np.ndarray:
@@ -71,7 +70,7 @@ def _sample_initial_state_paper(
 
 
 def make_inspection_episode_bank(
-    out_path: str = "../src/data/inspection/inspection_episode_bank.npz",
+    out_path: str = "outputs/data/inspection/inspection_episode_bank_new.npz",
     N: int = 500,
     seed: int = 123,
     # -------------------------

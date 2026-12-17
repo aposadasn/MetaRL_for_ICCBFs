@@ -107,7 +107,7 @@ def _make_env(
 ):
     """Factory that creates one Monitor-wrapped InspectionEnv per subprocess."""
     def _init():
-        from metarl_iccbf.inspection.inspectionEnvNoisy import InspectionEnv
+        from metarl_iccbf.inspection.env import InspectionEnv
         env = InspectionEnv(
             dt=dt,
             enable_param_randomisation=enable_param_randomisation,
@@ -290,7 +290,7 @@ def train_inspection(
             for i in range(num_env)
         ])
     else:
-        from metarl_iccbf.inspection.inspectionEnvNoisy import InspectionEnv
+        from metarl_iccbf.inspection.env import InspectionEnv
         train_env = InspectionEnv(**env_kwargs)
 
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Environments created. Initialising {policy_type} policy...", flush=True)
@@ -298,7 +298,7 @@ def train_inspection(
     if morl:
         eval_env = SubprocVecEnv([_make_env(0, seed, **env_kwargs)])
     else:
-        from metarl_iccbf.inspection.inspectionEnvNoisy import InspectionEnv
+        from metarl_iccbf.inspection.env import InspectionEnv
         eval_env = InspectionEnv(**env_kwargs)
 
     # Wrap training env with reward normalisation for SAC only

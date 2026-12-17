@@ -11,9 +11,9 @@ from math import *
 import numpy as np
 
 from scipy import integrate
-from .Dockingcase import DockingCase
-from .dynamicsandControl import dynamicsAndControl
-from .iccbfs import ICCBF
+from .goal_and_qp import DockingCase
+from .dynamics import dynamicsAndControl
+from .barriers import ICCBF
 
 class RLCBFcontrol(gym.Env):
 

@@ -1,6 +1,6 @@
 import numpy as np
 import cvxpy as cp
-from .Dockingcase import DockingCase
+from .goal_and_qp import DockingCase
 class dynamicsAndControl:
     def __init__(self, mu, n, r, m, om):
         """

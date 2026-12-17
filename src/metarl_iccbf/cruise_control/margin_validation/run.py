@@ -16,7 +16,7 @@ def plot_cruisecontrol_da_bound_violins(
     mlp_mat: str,
     rnn_mat: str,
     save_prefix: Optional[str] = None,   # e.g. "figs/cc_da_level4" (saves PNG); None => no save
-    data_dir: Optional[str] = None,      # default: ../src/data/cruise_control (relative to this file)
+    data_dir: Optional[str] = None,      # default: outputs/data/cruise_control
     # --- validation settings (defaults match your CLI script) ---
     hw: Tuple[float, float] = (2.0, 2.0),
     stride: int = 5,
@@ -44,7 +44,7 @@ def plot_cruisecontrol_da_bound_violins(
     baseline/MLP/RNN cruise-control rollouts, then produces clean violin plots.
 
     Output folder (default):
-      ../src/data/cruise_control/mc_bounds_da/<method>/
+      outputs/data/cruise_control/mc_bounds_da/<method>/
 
     Returns:
       dict with:
@@ -55,12 +55,11 @@ def plot_cruisecontrol_da_bound_violins(
         - saved: paths to PNG if save_prefix is set
     """
     # Import validator only when called
-    from metarl_iccbf.cruise_control.analysis.validate_mc_da_bounds_boundary_cruise import validate_mc_boundary
+    from metarl_iccbf.cruise_control.margin_validation.validate import validate_mc_boundary
 
     # Resolve default data directory
     if data_dir is None:
-        here = Path(__file__).resolve()
-        data_dir = str((here.parents[2] / "src" / "data" / "cruise_control").resolve())
+        data_dir = str(Path(__file__).resolve().parents[4] / "outputs" / "data" / "cruise_control")
     data_dir_p = Path(data_dir)
     data_dir_p.mkdir(parents=True, exist_ok=True)
 

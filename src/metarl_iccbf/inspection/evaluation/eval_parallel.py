@@ -181,7 +181,7 @@ def _init_worker(progress_q, cfg: EvalConfig):
 
     _SPEC = _load_episode_bank(cfg.ics_path)
 
-    from metarl_iccbf.inspection.inspectionEnvNoisy import InspectionEnv
+    from metarl_iccbf.inspection.env import InspectionEnv
 
     from stable_baselines3 import PPO
     try:

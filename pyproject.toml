@@ -66,10 +66,11 @@ envs = [
 ]
 
 [project.scripts]
-metarl-train = "metarl_iccbf.cruise_control.training.cli:main"
+metarl-train-cruise-control = "metarl_iccbf.cruise_control.training.cli:main"
 metarl-train-inspection = "metarl_iccbf.inspection.training.cli:main"
+metarl-eval-cruise-control = "metarl_iccbf.cruise_control.evaluation.cli:main"
 metarl-eval-inspection = "metarl_iccbf.inspection.evaluation.cli:main"
-metarl-train-docking = "metarl_iccbf.docking.training.train:main"
+metarl-train-docking = "metarl_iccbf.docking.training.cli:main"
 metarl-eval-docking = "metarl_iccbf.docking.evaluation.cli:main"
 
 [build-system]

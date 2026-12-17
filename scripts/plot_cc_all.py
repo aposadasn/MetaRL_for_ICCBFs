@@ -127,7 +127,7 @@ def main() -> None:
 
     # Import here so REPO_ROOT adjustment isn't needed at module level
     sys.path.insert(0, str(REPO_ROOT / "src"))
-    from metarl_iccbf.cruise_control.analysis.plot_cc_results import plot_cruisecontrol
+    from metarl_iccbf.cruise_control.plots import plot_cruisecontrol
 
     print(f"\nRunning plot_cruisecontrol (skip_viability_filter={args.skip_viability_filter}) ...")
     out = plot_cruisecontrol(

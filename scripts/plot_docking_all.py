@@ -128,7 +128,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(os.path.abspath(out_prefix)), exist_ok=True)
 
     sys.path.insert(0, str(REPO_ROOT / "src"))
-    from metarl_iccbf.docking.plot_docking_results import plot_docking_comparison
+    from metarl_iccbf.docking.plots import plot_docking_comparison
 
     print("\nRunning plot_docking_comparison ...")
     out = plot_docking_comparison(

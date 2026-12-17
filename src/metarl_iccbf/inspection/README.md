@@ -1,6 +1,6 @@
 What's actually in the code
 
-propwithCW at dynamicsandControl.py:266 does:
+propwithCW at dynamics.py:265 does:
 
 
 x_trans_next = A_d @ x_trans + B_d @ u

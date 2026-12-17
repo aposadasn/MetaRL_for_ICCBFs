@@ -1,7 +1,6 @@
 import numpy as np
 import cvxpy as cp
 from scipy.linalg import expm  # for exact ZOH discretization
-# from Dockingcase import DockingCase  # keep/import if you actually use it
 
 
 class dynamicsAndControl:

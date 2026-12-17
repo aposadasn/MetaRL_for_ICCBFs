@@ -2,14 +2,14 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
-from metarl_iccbf.cruise_control.envs.rlcbf_env import RLCBFcontrol
+from metarl_iccbf.cruise_control.env import RLCBFcontrol
 
 
 def make_cruise_control_episode_bank(
     dt: float = 0.1,
     N: int = 5000,
     seed: int = 123,
-    out_path: str = "../src/data/cruise_control/cruise_control_episode_bank.npz",
+    out_path: str = "outputs/data/cruise_control/cruise_control_episode_bank_new.npz",
     # Paper bounds: p = [m, v0, vmax, umax]
     p_min = (1320.0, 12.501, 21.6, 0.20),
     p_max = (1980.0, 15.279, 26.4, 0.30),

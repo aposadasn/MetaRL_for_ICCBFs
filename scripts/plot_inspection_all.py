@@ -126,7 +126,7 @@ def main() -> None:
     os.makedirs(os.path.dirname(os.path.abspath(out_prefix)), exist_ok=True)
 
     sys.path.insert(0, str(REPO_ROOT / "src"))
-    from metarl_iccbf.inspection.plot_inspection_results import plot_inspection_comparison
+    from metarl_iccbf.inspection.plots import plot_inspection_comparison
 
     print("\nRunning plot_inspection_comparison ...")
     out = plot_inspection_comparison(

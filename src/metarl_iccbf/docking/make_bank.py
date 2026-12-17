@@ -1,7 +1,7 @@
 import numpy as np
 
 def make_docking_episode_bank(
-    out_path: str = "../src/data/docking/docking_episode_bank.npz",
+    out_path: str = "outputs/data/docking/docking_episode_bank_new.npz",
     N: int = 5000,
     seed: int = 123,
     # Nominals (match your env)
@@ -77,10 +77,10 @@ def make_docking_episode_bank(
 
     if enforce_inner_safe:
         try:
-            from metarl_iccbf.docking.Dockingcase import DockingCase
+            from metarl_iccbf.docking.goal_and_qp import DockingCase
         except Exception as e:
             raise ImportError(
-                "enforce_inner_safe=True requires `Dockingcase.DockingCase` to be importable "
+                "enforce_inner_safe=True requires `goal_and_qp.DockingCase` to be importable "
                 "so `originalh(x)` can be evaluated."
             ) from e
 
@@ -198,14 +198,8 @@ def make_docking_episode_bank(
         print("h0_vec min/median:", float(np.nanmin(h0_vec)), float(np.nanmedian(h0_vec)))
 
 
-# if __name__ == "__main__":
-#     make_docking_episode_spec(
-#         out_path="T2docking_episode_spec_N5000_seed123.npz",
-#         N=5000,
-#         seed=123,
-#         enforce_inner_safe=True,
-#         h_margin=1e-3,         # tighten/loosen this as needed
-#         inner_band_frac=0.20,  # 20% away from boundary by construction
-#         max_tries_per_episode=200,
-#         relax_band_on_fail=True,
-#     )
+# outputs/data/docking/other_docking_bank_not_in_paper.npz came from the same seed with
+# h_margin=1e-3 and inner_band_frac=0.20, so its starting positions differ from the paper's bank.
+
+if __name__ == "__main__":
+    make_docking_episode_bank()

@@ -1,4 +1,4 @@
-Looking at the MORL block in inspectionEnvNoisy.py, there are actually two things:
+Looking at the MORL block in env.py, there are actually two things:
 
 1. The cos_angle shaping term (line 886):
 

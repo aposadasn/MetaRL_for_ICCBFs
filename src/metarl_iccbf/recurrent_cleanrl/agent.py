@@ -117,7 +117,7 @@ class Mamba2ActorCritic(nn.Module):
         self.morl_arch = morl_arch
         self.n_objectives = n_objectives
 
-        # ---- Derived Mamba2 dimensions (same as mamba_policy.py:150-161) ----
+        # ---- Derived Mamba2 dimensions (same as mamba_ssm's Mamba2) ----
         d_inner = mamba_d_model * mamba_expand
         d_ssm = d_inner
         nheads = d_ssm // mamba_headdim

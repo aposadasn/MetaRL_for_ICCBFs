@@ -77,7 +77,7 @@ def evaluate_serial(
     str
         Path to the saved summary ``.mat`` file.
     """
-    from metarl_iccbf.inspection.inspectionEnvNoisy import InspectionEnv
+    from metarl_iccbf.inspection.env import InspectionEnv
 
     enableCBFtunning = (env_type == "iccbf")
 

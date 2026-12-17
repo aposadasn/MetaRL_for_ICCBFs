@@ -95,7 +95,7 @@ def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
                 DA.init(int(da_order), int(da_vars))
             except Exception:
                 pass
-        from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+        from metarl_iccbf.docking.env import RLCBFcontrol
         env = RLCBFcontrol(dt=dt, deterministic=deterministic,
                            tof=100.0 if adversarial else 50.0,
                            adversarial=adversarial, **(adv_kwargs or {}))
@@ -200,7 +200,7 @@ def train_docking_mamba2(
                 DA.init(int(da_order), int(da_vars))
             except Exception:
                 pass
-        from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+        from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
                                  adversarial=adversarial, **(adv_kwargs or {}))
@@ -212,7 +212,7 @@ def train_docking_mamba2(
             DA.init(int(da_order), int(da_vars))
         except Exception:
             pass
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
                             adversarial=adversarial, **(adv_kwargs or {}))
@@ -434,7 +434,7 @@ def train_docking_gru(
                 DA.init(int(da_order), int(da_vars))
             except Exception:
                 pass
-        from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+        from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
                                  adversarial=adversarial, **(adv_kwargs or {}))
@@ -446,7 +446,7 @@ def train_docking_gru(
             DA.init(int(da_order), int(da_vars))
         except Exception:
             pass
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
                             adversarial=adversarial, **(adv_kwargs or {}))
@@ -661,7 +661,7 @@ def train_docking_lstm(
                 DA.init(int(da_order), int(da_vars))
             except Exception:
                 pass
-        from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+        from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
                                  adversarial=adversarial, **(adv_kwargs or {}))
@@ -673,7 +673,7 @@ def train_docking_lstm(
             DA.init(int(da_order), int(da_vars))
         except Exception:
             pass
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
                             adversarial=adversarial, **(adv_kwargs or {}))
@@ -942,7 +942,7 @@ def train_docking_sac(
                 DA.init(int(da_order), int(da_vars))
             except Exception:
                 pass
-        from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+        from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
                                  adversarial=adversarial, **(adv_kwargs or {}))
@@ -957,7 +957,7 @@ def train_docking_sac(
             DA.init(int(da_order), int(da_vars))
         except Exception:
             pass
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
                             adversarial=adversarial, **(adv_kwargs or {}))

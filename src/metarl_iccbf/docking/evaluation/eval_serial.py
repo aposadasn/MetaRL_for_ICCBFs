@@ -62,7 +62,7 @@ def evaluate_serial(
         except Exception:
             pass
 
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     deter_env = RLCBFcontrol(dt=dt, deterministic=True)
 
     # Load model

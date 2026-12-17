@@ -7,10 +7,10 @@ import gymnasium as gym
 from gymnasium import spaces
 import cvxpy as cp
 
-from metarl_iccbf.inspection.iccbfs import ICCBF
-from metarl_iccbf.inspection.iccbfda import ICCBFInspectionDA
-from metarl_iccbf.inspection.dynamicsandControl import dynamicsAndControl
-from metarl_iccbf.inspection.Observation import ObservationModel
+from metarl_iccbf.inspection.barriers import ICCBF
+from metarl_iccbf.inspection.margin import ICCBFInspectionDA
+from metarl_iccbf.inspection.dynamics import dynamicsAndControl
+from metarl_iccbf.inspection.observation import ObservationModel
 
 
 class InspectionEnv(gym.Env):

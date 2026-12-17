@@ -18,7 +18,7 @@ Also outputs LaTeX tables:
 - Final inspected points across ALL episodes
 
 Public API:
-    from inspection.plot_inspection_results import plot_inspection_threeway
+    from metarl_iccbf.inspection.plots import plot_inspection_threeway
 """
 
 from __future__ import annotations

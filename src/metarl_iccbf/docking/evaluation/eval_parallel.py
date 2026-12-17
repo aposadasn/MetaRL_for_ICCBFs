@@ -144,7 +144,7 @@ def _init_worker(progress_q, cfg: EvalConfig):
         _MODEL = PPO.load(cfg.model_path, device="cpu")
 
     # Create env once
-    from metarl_iccbf.docking.RLCBF import RLCBFcontrol
+    from metarl_iccbf.docking.env import RLCBFcontrol
     _ENV = RLCBFcontrol(dt=cfg.dt, deterministic=True, tof=cfg.TOF, adversarial=cfg.adversarial)
 
 
@@ -168,9 +168,9 @@ def _set_episode(env, spec: dict, i: int):
 
     # Rebuild modules as the env reset() would do
     try:
-        from metarl_iccbf.docking.iccbfs import ICCBF
-        from metarl_iccbf.docking.Dockingcase import DockingCase
-        from metarl_iccbf.docking.dynamicsandControl import dynamicsAndControl
+        from metarl_iccbf.docking.barriers import ICCBF
+        from metarl_iccbf.docking.goal_and_qp import DockingCase
+        from metarl_iccbf.docking.dynamics import dynamicsAndControl
     except Exception:
         ICCBF = None
         DockingCase = None

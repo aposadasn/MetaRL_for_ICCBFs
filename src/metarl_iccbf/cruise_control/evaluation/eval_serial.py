@@ -15,10 +15,10 @@ from tqdm import tqdm
 
 def _resolve_env_cls(env_type: str):
     if env_type == "iccbf":
-        from metarl_iccbf.cruise_control.envs.rlcbf_env import RLCBFcontrol
+        from metarl_iccbf.cruise_control.env import RLCBFcontrol
         return RLCBFcontrol
     elif env_type == "rl_only":
-        from metarl_iccbf.cruise_control.envs.rlonly_env import RLCBFcontrol
+        from metarl_iccbf.cruise_control.env_rl_only import RLCBFcontrol
         return RLCBFcontrol
     else:
         raise ValueError(f"Unknown env_type: {env_type!r}. Expected 'iccbf' or 'rl_only'.")

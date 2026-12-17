@@ -12,7 +12,7 @@ Usage::
         --model-path outputs/docking/.../best_model.zip \\
         --policy-type MAMBA \\
         --parallel \\
-        --ics-path src/metarl_iccbf/docking/T2docking_episode_spec_N5000_seed123.npz \\
+        --ics-path outputs/data/docking/docking_episode_bank.npz \\
         --num-workers 8
 """
 

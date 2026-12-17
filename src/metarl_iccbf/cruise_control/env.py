@@ -8,7 +8,7 @@ import numpy as np
 from typing import Literal, overload
 from scipy import integrate
 # from iccbfs import ICCBF
-from metarl_iccbf.cruise_control.iccbf import ICCBF
+from metarl_iccbf.cruise_control.barriers import ICCBF
 from daceypy import DA  # DACEyPy DA type (Differential Algebra)
 
 

@@ -48,9 +48,9 @@ def _init_worker(progress_q, cfg):
     from sb3_contrib import RecurrentPPO
 
     if cfg.env_type == "iccbf":
-        from metarl_iccbf.cruise_control.envs.rlcbf_env import RLCBFcontrol as EnvCls
+        from metarl_iccbf.cruise_control.env import RLCBFcontrol as EnvCls
     elif cfg.env_type == "rl_only":
-        from metarl_iccbf.cruise_control.envs.rlonly_env import RLCBFcontrol as EnvCls
+        from metarl_iccbf.cruise_control.env_rl_only import RLCBFcontrol as EnvCls
     else:
         raise ValueError(f"Unknown env_type: {cfg.env_type!r}")
 

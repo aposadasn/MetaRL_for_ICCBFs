@@ -18,7 +18,7 @@ from scipy.optimize import minimize
 from scipy.integrate import trapezoid
 from scipy import integrate
 # from iccbfs import ICCBF
-from metarl_iccbf.cruise_control.iccbf import ICCBF
+from metarl_iccbf.cruise_control.barriers import ICCBF
 # from ya import YA
 # My Classes
 # from propagations import Propagations
