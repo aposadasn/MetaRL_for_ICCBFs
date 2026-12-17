@@ -11,7 +11,7 @@
 #                 checks that its environments really have them.
 #   published     what Table 6 says: fuel mean, fuel std, safe %, completion %.
 
-wandb_project: metarl-iccbf
+wandb_project: metarl-iccbf-revision   # the original runs are in metarl-iccbf
 episodes_per_bank: 5000
 
 tasks:

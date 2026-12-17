@@ -39,7 +39,7 @@ def test_every_new_model_is_listed(paper):
 @pytest.fixture
 def world(monkeypatch, paper, tmp_path):
     """Fake trainings: a case is in the state this dict says, and `start` is only recorded."""
-    w = SimpleNamespace(state={}, progress={}, idle=["4", "5"], load=0.0, started=[], clock=1e6)
+    w = SimpleNamespace(state={}, progress={}, idle=["4", "5"], load=0.0, started=[], alerts=[], sent=True, clock=1e6)
     monkeypatch.setattr(train, "state", lambda c: w.state.get(c.name, "trained" if c.original else "not trained"))
     monkeypatch.setattr(train, "progress", lambda c: w.progress.get(c.name, 0.0))
     monkeypatch.setattr(auto, "next_step", lambda c: {"not trained": "start", "stopped early": "continue",
@@ -49,6 +49,8 @@ def world(monkeypatch, paper, tmp_path):
     monkeypatch.setattr(auto, "ROOT", tmp_path)
     monkeypatch.setattr(auto.os, "getloadavg", lambda: (w.load, 0, 0))
     monkeypatch.setattr(auto.time, "monotonic", lambda: w.clock)
+
+    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text: w.alerts.append(title) or w.sent)
 
     class Process:
         def __init__(self, command, **_):
@@ -123,3 +125,47 @@ def test_only_stopped_runs_with_a_save_can_continue(paper, monkeypatch):
     monkeypatch.setattr(train, "state", lambda c: "trained")
     with pytest.raises(PaperError, match="can't be continued"):
         train.continue_training(paper["docking_mamba2_unfiltered"])
+
+
+def test_every_crash_sends_an_alert(world):
+    for _ in range(2):
+        world.step()
+        end(world, "inspection_mamba2_noise", "stopped early", 0.0)
+    world.sent = False  # an alert that can't be sent must not stop anything
+    world.step()
+    assert world.alerts == ["inspection_mamba2_noise crashed"] * 2
+    assert world.started[-1][0] == "docking_mamba2_unfiltered"
+
+
+def test_no_alert_when_finished_or_stopped_by_hand(world, monkeypatch):
+    world.step(), world.step()
+    end(world, "inspection_mamba2_noise", "trained", 1.0)
+    end(world, "docking_mamba2_unfiltered", "stopped early", 0.4)
+    monkeypatch.setattr(world.auto, "stopped_by_hand", lambda c: c.name == "docking_mamba2_unfiltered")
+    world.step()
+    assert world.alerts == []
+
+
+def test_no_alert_without_wandb(world):
+    world.auto.args.no_wandb = True
+    world.step()
+    end(world, "inspection_mamba2_noise", "stopped early", 0.0)
+    world.step()
+    assert world.alerts == []
+
+
+def test_alert_when_auto_itself_crashes(paper, monkeypatch, tmp_path):
+    sent = []
+    (tmp_path / "outputs").mkdir()
+    monkeypatch.setattr(auto, "ROOT", tmp_path)
+    monkeypatch.setattr(auto, "uncommitted", lambda: False)
+    monkeypatch.setattr(auto, "git", lambda *_: "abc")
+    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text: sent.append((title, text)) or True)
+
+    def broken(self):
+        raise PaperError("nvidia-smi failed")
+    monkeypatch.setattr(auto.Auto, "loop", broken)
+    with pytest.raises(PaperError, match="nvidia-smi"):
+        auto.run(paper, SimpleNamespace(optional=False, gpus=None, jobs=2, max_load=32, no_wandb=False,
+                                        dry_run=False, test_alert=False))
+    assert sent[0][0] == "./run auto crashed" and "nvidia-smi failed" in sent[0][1]

@@ -218,7 +218,7 @@ def last_lines(log: Path, n: int = 6) -> str:
 
 
 def train_quick(case: Case, gpu: str | None) -> None:
-    """A minute-long test of a case: no W&B, two environments, one learning step."""
+    """A minute-long test of a case: W&B offline, two environments, one learning step."""
     if case.waiting_for or case.unknown:
         check_ready(case)
     folder = ROOT / "outputs" / "paper_quick" / case.name
@@ -226,7 +226,9 @@ def train_quick(case: Case, gpu: str | None) -> None:
     folder.mkdir(parents=True)
     log = folder / "train.log"
     print(f"{case.name}: quick test (log: {log.relative_to(ROOT)})", flush=True)
-    if worker(environment(gpu, ROOT), "quick", case.name, "--folder", str(folder), log=log):
+    env = environment(gpu, ROOT)
+    env.update(WANDB_MODE="offline", WANDB_DIR=str(folder))  # tests the logging, uploads nothing
+    if worker(env, "quick", case.name, "--folder", str(folder), log=log):
         raise PaperError(f"{case.name}: the quick test failed:\n  {last_lines(log)}")
     print(f"{case.name}: quick test passed")
 
@@ -327,7 +329,8 @@ def main() -> None:
             steps = 4 * s["chunk_len"]
         else:
             steps = 2 * s["n_steps"]  # one rollout from each of the two environments
-        model = run_trainer(case, a.folder, None, num_env=2, total_episodes=-(-steps // s["episode_len"]), **change)
+        model = run_trainer(case, a.folder, paper.wandb_project, num_env=2,
+                            total_episodes=-(-steps // s["episode_len"]), **change)
         if model._n_updates < 1:
             raise PaperError(f"{case.name}: the quick test never reached a learning step")
         if not (a.folder / "best_model.zip").exists():  # SAC stops before its first evaluation

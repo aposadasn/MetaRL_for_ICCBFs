@@ -726,7 +726,7 @@ def train_docking_lstm(
                 "n_epochs": n_epochs,
                 "batch_size": batch_size,
                 "n_steps": n_steps,
-                "burn_in": burn_in,-
+                "burn_in": burn_in,
                 "num_env": num_env,
                 "adversarial": adversarial,
                 "use_filter": use_filter,

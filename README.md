@@ -160,6 +160,8 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 
 **If a training stops,** nothing much is lost. PPO saves its full state every 10 minutes and SAC every 30, in `latest_model.zip`. `./run auto` carries on from there by itself, or use `./run train CASE --continue`. `./run stop CASE` stops one on purpose.
 
+**Crash alerts.** While `./run auto` is running, it sends a W&B alert if a training crashes or if it crashes itself. Turn on email or Slack alerts in your W&B user settings, then try it with `./run auto --test-alert`.
+
 **A finished model is never trained again, and a wrong one is never used.** A run counts as done only if its settings, filter, noise levels and number of training steps are exactly what `configs/paper.yaml` says. Otherwise it's marked `MISMATCH` with the reasons, and nothing continues, evaluates or replaces it until you correct the file or run `./run train CASE --restart`, which sets the old run aside. Before a long run starts, the noise levels are also read from the real training environments and compared.
 
 **It stops instead of guessing** when a model or episode bank is missing, when a bank doesn't have 5000 episodes, or when a model's settings differ from `configs/paper.yaml`.

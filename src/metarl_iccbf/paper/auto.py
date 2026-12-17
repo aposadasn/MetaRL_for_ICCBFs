@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
+from metarl_iccbf.paper import alert as alerts
 from metarl_iccbf.paper import train as training
 from metarl_iccbf.paper.cases import ROOT, Case, Paper, PaperError, git, uncommitted
 
@@ -132,6 +133,7 @@ def say(text: str) -> None:
 class Auto:
     def __init__(self, paper: Paper, args):
         self.args = args
+        self.project = paper.wandb_project
         self.all = list(paper.cases.values())
         self.cases = wanted(paper, args.optional)
         self.allowed = args.gpus.split(",") if args.gpus else None
@@ -176,6 +178,13 @@ class Auto:
             self.failures[name] = 1 if moved else self.failures.get(name, 0) + 1
             again = "will try again" if self.failures[name] < MAX_FAILURES else "giving up on it"
             say(f"{name}: stopped on GPU {gpu}, {again}. See {self.log(case).relative_to(ROOT)}")
+            log = case.run_dir / "train.log"
+            self.alert(f"{name} crashed", f"Stopped on GPU {gpu} at {training.progress(case):.0%}, {again}.\n\n"
+                       + (training.last_lines(log) if log.exists() else "It has no training log."))
+
+    def alert(self, title: str, text: str) -> None:
+        if not self.args.no_wandb and not alerts.send(self.project, title, text):
+            say("couldn't send a W&B alert about this")
 
     @staticmethod
     def log(case: Case):
@@ -252,6 +261,11 @@ class Auto:
 
 
 def run(paper: Paper, args) -> None:
+    if args.test_alert:
+        if not alerts.send(paper.wandb_project, "Test alert from ./run auto", "Alerts work."):
+            raise PaperError("couldn't send a W&B alert")
+        print("Sent. If nothing arrives, turn on alerts in your W&B user settings.")
+        return
     scheduler = Auto(paper, args)
     warn(scheduler.cases)
     waiting = scheduler.waiting()
@@ -280,5 +294,8 @@ def run(paper: Paper, args) -> None:
     except KeyboardInterrupt:
         print("\nStopped looking for GPUs. Trainings that already started are still running: ./run status")
         return
+    except Exception as e:
+        scheduler.alert("./run auto crashed", f"Trainings that already started keep running.\n\n{type(e).__name__}: {e}")
+        raise
     if not scheduler.summary():
         raise PaperError("some models weren't trained, see above")

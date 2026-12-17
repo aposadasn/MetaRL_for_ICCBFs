@@ -107,7 +107,7 @@ def main() -> None:
     s.add_argument("case")
     t = sub.add_parser("train", help="train one model")
     t.add_argument("case")
-    t.add_argument("--quick", action="store_true", help="short test run: no W&B, kept apart from real runs")
+    t.add_argument("--quick", action="store_true", help="short test run: nothing uploaded to W&B, kept apart from real runs")
     t.add_argument("--restart", action="store_true", help="set a stopped run aside and start again")
     t.add_argument("--continue", action="store_true", dest="carry_on", help="carry on with a stopped run")
     t.add_argument("--commit", help=argparse.SUPPRESS)  # used by `auto`, so every run uses the same code
@@ -121,6 +121,7 @@ def main() -> None:
     d = sub.add_parser("todo", help="which models need retraining, why, and what would happen next")
     a = sub.add_parser("auto", help="find idle GPUs and train what `todo` lists, until it's all done")
     a.add_argument("--dry-run", action="store_true", help="only show what it would start, and where")
+    a.add_argument("--test-alert", action="store_true", help="only send a test W&B alert")
     a.add_argument("--jobs", type=int, default=2, help="most trainings at once (default 2)")
     a.add_argument("--gpus", help="only use these GPUs, e.g. 4,5 (default: any idle one)")
     a.add_argument("--max-load", type=float, default=os.cpu_count(),
