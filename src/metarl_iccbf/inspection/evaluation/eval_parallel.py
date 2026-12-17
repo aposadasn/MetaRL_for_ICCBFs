@@ -21,17 +21,17 @@ Usage::
 
 from __future__ import annotations
 
-import os
-import time
 import glob
-import numpy as np
 import multiprocessing as mp
+import os
 import queue as pyqueue
+import time
 from dataclasses import dataclass
-from typing import Literal, Optional, Any, Dict
+from typing import Any, Literal
 
-from tqdm import tqdm
+import numpy as np
 from scipy.io import savemat
+from tqdm import tqdm
 
 # Avoid oversubscription
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -74,7 +74,7 @@ class EvalConfig:
     out_mat: str = "InspectionEval_parallel.mat"
 
     # Episode subsetting
-    num_episodes: Optional[int] = None  # None = use all episodes in bank
+    num_episodes: int | None = None  # None = use all episodes in bank
     sample_seed: int = 42
 
     # Env flags
@@ -88,7 +88,7 @@ class EvalConfig:
     merge_only: bool = False  # skip workers, just merge existing chunks
 
 
-def _load_episode_bank(path: str) -> Dict[str, Any]:
+def _load_episode_bank(path: str) -> dict[str, Any]:
     """Load a ``.npz`` episode bank.
 
     Expected keys: ``x0s`` (N,7), ``m_vec``, ``R_D_vec``, ``R_C_vec``,
@@ -181,9 +181,9 @@ def _init_worker(progress_q, cfg: EvalConfig):
 
     _SPEC = _load_episode_bank(cfg.ics_path)
 
-    from metarl_iccbf.inspection.env import InspectionEnv
-
     from stable_baselines3 import PPO
+
+    from metarl_iccbf.inspection.env import InspectionEnv
     try:
         from sb3_contrib import RecurrentPPO
     except ImportError:

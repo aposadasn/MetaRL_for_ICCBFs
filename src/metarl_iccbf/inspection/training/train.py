@@ -18,24 +18,23 @@ Usage::
 from __future__ import annotations
 
 import gc
-import warnings
 import multiprocessing
-from pathlib import Path
+import warnings
 from datetime import datetime
-from typing import Literal, Optional, Union
-import numpy as np
+from pathlib import Path
+from typing import Literal
+
 import gymnasium as gym
-
-import torch.nn as nn
-from torch.optim import Adam
-from torch.nn.modules import activation
-
-from stable_baselines3 import PPO
+import numpy as np
 from sb3_contrib import RecurrentPPO
 from sb3_contrib.ppo_recurrent import MlpLstmPolicy
-from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
-from stable_baselines3.common.monitor import Monitor
+from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
+from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
+from torch import nn
+from torch.nn.modules import activation
+from torch.optim import Adam
 
 try:
     from metarl_iccbf.recurrent_cleanrl.configs import inspection_config
@@ -52,8 +51,13 @@ except Exception:
     )
     inspection_config = None  # type: ignore
 
-from metarl_iccbf.recurrent_cleanrl.configs import inspection_gru_config, inspection_lstm_ppo_config
-from metarl_iccbf.recurrent_cleanrl.configs import inspection_sac_config, inspection_gru_sac_config, inspection_lstm_sac_config
+from metarl_iccbf.recurrent_cleanrl.configs import (
+    inspection_gru_config,
+    inspection_gru_sac_config,
+    inspection_lstm_ppo_config,
+    inspection_lstm_sac_config,
+    inspection_sac_config,
+)
 
 try:
     from wandb.integration.sb3 import WandbCallback
@@ -96,7 +100,7 @@ def _make_env(
     morl: bool = False,
     morl_arch: str = "concat",
     morl_objective_set: str = "fuel",
-    fixed_ic: "np.ndarray | None" = None,
+    fixed_ic: np.ndarray | None = None,
     mdmm_entropy: bool = False,
     mdmm_H_target: float = 1.0,
     mdmm_H_decay: float = 0.0,
@@ -104,6 +108,7 @@ def _make_env(
     popart_beta: float = 3e-4,
     adversarial: bool = False,
     dv_budget_range: tuple = (0.5, 5.0),
+    use_filter: bool = True,
 ):
     """Factory that creates one Monitor-wrapped InspectionEnv per subprocess."""
     def _init():
@@ -119,6 +124,7 @@ def _make_env(
             morl=morl,
             morl_objective_set=morl_objective_set,
             fixed_ic=fixed_ic,
+            use_filter=use_filter,
         )
         env.action_space.seed(seed + rank)
         if morl:
@@ -155,7 +161,7 @@ def train_inspection(
     # ---- Policy / environment selection ----
     policy_type: Literal["MLP", "RNN", "GRU", "MAMBA", "LSTM"] = "RNN",
     algo: Literal["ppo", "sac"] = "ppo",
-    env_type: Literal["iccbf", "rl_only"] = "iccbf",
+    env_type: Literal["iccbf", "rl_only", "unfiltered"] = "iccbf",  # rl_only still filters, with fixed gains
 
     dt: float = 10.0,
     seed: int = 0,
@@ -171,7 +177,7 @@ def train_inspection(
     morl_fixed_obj: int = 0,
     morl_w_fixed: float = 0.6,
     morl_objective_set: str = "fuel",
-    fixed_ic: "np.ndarray | None" = None,
+    fixed_ic: np.ndarray | None = None,
     mdmm_entropy: bool = False,
     mdmm_H_target: float = 1.0,
     mdmm_H_decay: float = 0.0,
@@ -181,8 +187,8 @@ def train_inspection(
     dv_budget_range: tuple = (0.5, 5.0),
 
     # ---- Network architecture ----
-    layers: Optional[int] = None,
-    nodes: Optional[int] = None,
+    layers: int | None = None,
+    nodes: int | None = None,
     activation_fn=activation.Tanh,
 
     # ---- LSTM parameters (ignored when policy_type != "RNN") ----
@@ -192,7 +198,7 @@ def train_inspection(
     enable_critic_lstm: bool = True,
 
     # ---- GRU / LSTM size (policy_type "GRU" or "LSTM") ----
-    hidden_size: Optional[int] = None,
+    hidden_size: int | None = None,
 
     # ---- Mamba2 parameters (only used when policy_type="MAMBA") ----
     mamba_d_model: int = _CFG.mamba_d_model,
@@ -202,47 +208,47 @@ def train_inspection(
     mamba_headdim: int = _CFG.mamba_headdim,
 
     # ---- Burn-in ----
-    burn_in: Optional[int] = None,
+    burn_in: int | None = None,
 
     # ---- RL hyperparameters ----
     total_episodes: int = 400_000,
-    approx_episode_len: Optional[int] = None,
-    learning_rate: Optional[float] = None,
+    approx_episode_len: int | None = None,
+    learning_rate: float | None = None,
     lr_type: Literal["C", "D"] = "D",
-    gamma: Optional[float] = None,
-    gae_lambda: Optional[float] = None,
-    clip_range: Optional[float] = None,
-    ent_coef: Optional[float] = None,
-    target_kl: Optional[float] = None,
-    n_epochs: Optional[int] = None,
-    batch_size: Optional[int] = None,
-    n_steps: Optional[int] = None,
+    gamma: float | None = None,
+    gae_lambda: float | None = None,
+    clip_range: float | None = None,
+    ent_coef: float | None = None,
+    target_kl: float | None = None,
+    n_epochs: int | None = None,
+    batch_size: int | None = None,
+    n_steps: int | None = None,
     use_sde: bool = False,
 
     # ---- Parallelism ----
     num_env: int = 64,
 
     # ---- SAC-specific (ignored for PPO) ----
-    tau: Optional[float] = None,
-    target_entropy: Optional[str] = None,
-    ent_coef_min: Optional[float] = None,
-    learning_starts: Optional[int] = None,
-    gradient_steps: Optional[int] = None,
-    buffer_size: Optional[int] = None,
-    chunk_len: Optional[int] = None,
-    train_freq: Optional[int] = None,
+    tau: float | None = None,
+    target_entropy: str | None = None,
+    ent_coef_min: float | None = None,
+    learning_starts: int | None = None,
+    gradient_steps: int | None = None,
+    buffer_size: int | None = None,
+    chunk_len: int | None = None,
+    train_freq: int | None = None,
 
     # ---- Control ----
-    eval_freq: Optional[int] = None,  # env steps between evaluations (default: 612 for PPO, 10 chunks for SAC)
+    eval_freq: int | None = None,  # env steps between evaluations (default: 612 for PPO, 10 chunks for SAC)
     trainON: bool = True,
-    trainLoad: Union[bool, str] = False,
+    trainLoad: bool | str = False,
 
     # ---- Logging ----
     root_log_dir: str = "outputs/inspection",
-    training_name: Optional[str] = None,
-    wandb_project: Optional[str] = None,
-    wandb_resume_id: Optional[str] = None,
-) -> tuple[Union[PPO, RecurrentPPO], Path]:
+    training_name: str | None = None,
+    wandb_project: str | None = None,
+    wandb_resume_id: str | None = None,
+) -> tuple[PPO | RecurrentPPO, Path]:
     """Train an inspection policy.
 
     Configurations:
@@ -262,6 +268,8 @@ def train_inspection(
     warnings.filterwarnings("ignore", category=UserWarning)
     gc.collect()
 
+    if env_type not in ("iccbf", "rl_only", "unfiltered"):
+        raise ValueError(f"Unknown env_type: {env_type!r}")
     enableCBFtunning = (env_type == "iccbf")
 
     # --------------------------------------------------
@@ -325,6 +333,7 @@ def train_inspection(
         morl=morl,
         morl_objective_set=morl_objective_set,
         fixed_ic=fixed_ic,
+        use_filter=env_type != "unfiltered",
     )
 
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Creating {num_env} environments...", flush=True)

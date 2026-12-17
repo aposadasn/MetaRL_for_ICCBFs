@@ -1,15 +1,16 @@
 import copy
+import math
+from typing import Literal, overload
+
 import cvxpy as cp
 import gymnasium as gym
-from gymnasium import spaces
-import math
-
 import numpy as np
-from typing import Literal, overload
+from daceypy import DA  # DACEyPy DA type (Differential Algebra)
+from gymnasium import spaces
 from scipy import integrate
+
 # from iccbfs import ICCBF
 from metarl_iccbf.cruise_control.barriers import ICCBF
-from daceypy import DA  # DACEyPy DA type (Differential Algebra)
 
 
 class RLCBFcontrol(gym.Env):
@@ -19,9 +20,9 @@ class RLCBFcontrol(gym.Env):
     def __init__(self, dt, deterministic=False,
                  per_step_vel_penalty: bool = False,
                  vel_penalty_coef: float = 0.1):
-        super(RLCBFcontrol, self).__init__()
+        super().__init__()
    
-        DA.init(int(4), int(2))
+        DA.init(4, 2)
 
 
         self.r_scale = 1.0   # km / LU  = 1 Re

@@ -4,17 +4,17 @@ Loads a fixed episode bank (.npz) and distributes rollouts across workers.
 Supports all four policy types.
 """
 
-import os
-import time
 import glob
-import numpy as np
 import multiprocessing as mp
+import os
 import queue as pyqueue
+import time
 from dataclasses import dataclass
-from typing import Tuple, Literal
+from typing import Literal
 
-from tqdm import tqdm
+import numpy as np
 from scipy.io import savemat
+from tqdm import tqdm
 
 # Avoid oversubscription when running multiple processes
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -169,8 +169,8 @@ def _set_episode(env, spec: dict, i: int):
     # Rebuild modules as the env reset() would do
     try:
         from metarl_iccbf.docking.barriers import ICCBF
-        from metarl_iccbf.docking.goal_and_qp import DockingCase
         from metarl_iccbf.docking.dynamics import dynamicsAndControl
+        from metarl_iccbf.docking.goal_and_qp import DockingCase
     except Exception:
         ICCBF = None
         DockingCase = None
@@ -199,7 +199,7 @@ def _set_episode(env, spec: dict, i: int):
             pass
 
 
-def _evaluate_chunk(args: Tuple[np.ndarray, str]) -> str:
+def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
     """Evaluate a chunk of episodes, save to disk, return the filename."""
     idxs, chunk_path = args
     cfg = _CFG

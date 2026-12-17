@@ -15,26 +15,27 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Callable, Literal, Optional, Union
+from typing import Any, Literal
 
 import gymnasium as gym
 import numpy as np
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 from stable_baselines3.common.vec_env import DummyVecEnv, VecEnv
+from torch import nn
 
-from .sac_agent import Mamba2SACAgent, GRUSACAgent, LSTMSACAgent
-from .replay_buffer import SequenceReplayBuffer, ChunkCollector
-
+from .progress import Progress
+from .replay_buffer import ChunkCollector, SequenceReplayBuffer
+from .sac_agent import GRUSACAgent, LSTMSACAgent, Mamba2SACAgent
 
 # ---------------------------------------------------------------------------
 # Helpers (shared with ppo.py)
 # ---------------------------------------------------------------------------
 
-def _get_device(device: Union[str, torch.device]) -> torch.device:
+def _get_device(device: str | torch.device) -> torch.device:
     if device == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(device)
@@ -95,7 +96,7 @@ class RecurrentSAC:
 
     def __init__(
         self,
-        env: Optional[Union[gym.Env, VecEnv]],
+        env: gym.Env | VecEnv | None,
         *,
         # -- Backend selection --
         model_type: Literal["mamba2", "gru", "lstm"] = "mamba2",
@@ -108,16 +109,16 @@ class RecurrentSAC:
         # -- GRU (ignored when model_type="mamba2") --
         hidden_size: int = 64,
         # -- Network --
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.ReLU,
         # -- SAC --
-        learning_rate: Union[float, Callable[[float], float]] = 3e-4,
+        learning_rate: float | Callable[[float], float] = 3e-4,
         gamma: float = 0.99,
         tau: float = 0.005,
-        ent_coef: Union[str, float] = "auto",
-        ent_coef_lr: Optional[float] = None,
+        ent_coef: str | float = "auto",
+        ent_coef_lr: float | None = None,
         ent_coef_min: float = 0.01,
-        target_entropy: Union[str, float] = "auto",
+        target_entropy: str | float = "auto",
         # -- Replay buffer --
         buffer_size: int = 100_000,
         chunk_len: int = 32,
@@ -129,12 +130,12 @@ class RecurrentSAC:
         gradient_steps: int = 1,
         max_grad_norm: float = 0.5,
         # -- Misc --
-        seed: Optional[int] = None,
-        device: Union[str, torch.device] = "auto",
+        seed: int | None = None,
+        device: str | torch.device = "auto",
         verbose: int = 1,
         # -- Internal (used by load()) --
-        obs_dim: Optional[int] = None,
-        act_dim: Optional[int] = None,
+        obs_dim: int | None = None,
+        act_dim: int | None = None,
     ):
         self.device = _get_device(device)
         self.verbose = verbose
@@ -201,7 +202,7 @@ class RecurrentSAC:
         )
 
         # ---- Hyperparams ----
-        self._lr_schedule: Optional[Callable[[float], float]] = None
+        self._lr_schedule: Callable[[float], float] | None = None
         if callable(learning_rate) and not isinstance(learning_rate, (int, float)):
             self._lr_schedule = learning_rate
             self._base_lr = learning_rate(1.0)
@@ -306,8 +307,8 @@ class RecurrentSAC:
         )
 
         # ---- Running state ----
-        self._last_obs: Optional[np.ndarray] = None
-        self._last_episode_starts: Optional[np.ndarray] = None
+        self._last_obs: np.ndarray | None = None
+        self._last_episode_starts: np.ndarray | None = None
         self._last_actor_states: Any = None
 
         # ---- Predict state (for inference / eval) ----
@@ -325,17 +326,23 @@ class RecurrentSAC:
         self,
         total_timesteps: int,
         *,
-        eval_env: Optional[Union[gym.Env, VecEnv]] = None,
-        eval_freq: Optional[int] = None,
+        eval_env: gym.Env | VecEnv | None = None,
+        eval_freq: int | None = None,
         n_eval_episodes: int = 10,
-        best_model_save_path: Optional[str] = None,
-        log_path: Optional[str] = None,
+        best_model_save_path: str | None = None,
+        log_path: str | None = None,
         wandb_run: Any = None,
-        tb_log_dir: Optional[str] = None,
-        tb_log_name: Optional[str] = None,
+        tb_log_dir: str | None = None,
+        tb_log_name: str | None = None,
         progress_bar: bool = True,
-    ) -> "RecurrentSAC":
-        """Main training loop. Returns *self* for chaining."""
+        progress_minutes: float = 30.0,
+    ) -> RecurrentSAC:
+        """Main training loop. Returns *self* for chaining.
+
+        Every ``progress_minutes`` the full training state, replay buffer included, goes to
+        ``latest_model.zip`` in ``best_model_save_path``. If that file is already there, an
+        earlier run was interrupted and this call continues it.
+        """
         # ---- TensorBoard ----
         tb_writer = None
         if tb_log_dir is not None:
@@ -348,6 +355,10 @@ class RecurrentSAC:
         eval_results: dict[str, list] = {
             "timesteps": [], "results": [], "ep_lengths": [],
         }
+
+        # ---- Continue an interrupted run ----
+        progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
+        best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
 
         # ---- Progress bar ----
         pbar = None
@@ -513,6 +524,8 @@ class RecurrentSAC:
                     if self.verbose >= 1:
                         print(f"  New best model saved (reward={mean_reward:.2f})")
 
+            progress.save_if_due(best_mean_reward, eval_results)
+
         # ---- Cleanup ----
         if pbar is not None:
             pbar.close()
@@ -526,8 +539,38 @@ class RecurrentSAC:
                 results=np.array(eval_results["results"]),
                 ep_lengths=np.array(eval_results["ep_lengths"]),
             )
+        progress.finish()
 
         return self
+
+    # ---- What `save()` leaves out, for progress.py ----
+    def _optimizers(self) -> dict[str, torch.optim.Optimizer]:
+        found = {"actor": self.actor_optimizer, "critic": self.critic_optimizer, "ent_coef": self.ent_coef_optimizer}
+        return {k: v for k, v in found.items() if v is not None}
+
+    def _extra_state(self) -> dict[str, Any]:
+        rewards = getattr(self.env, "ret_rms", None)  # VecNormalize's running reward scale
+        return {
+            "optimizers": {k: v.state_dict() for k, v in self._optimizers().items()},
+            "replay": self.replay_buffer.state(),
+            "reward_scale": rewards and (float(rewards.mean), float(rewards.var), float(rewards.count)),
+            "ent_coef": self.ent_coef,
+        }
+
+    def _restore_extra(self, extra: dict[str, Any]) -> None:
+        for k, v in self._optimizers().items():
+            v.load_state_dict(extra["optimizers"][k])
+        self.replay_buffer.restore(extra["replay"])
+        if extra["reward_scale"]:
+            rms = self.env.ret_rms
+            rms.mean, rms.var, rms.count = (np.float64(x) for x in extra["reward_scale"])
+        self.ent_coef = extra["ent_coef"]
+
+    def _restore_weights(self, weights: dict[str, Any]) -> None:
+        self.agent.load_state_dict(weights["agent"])
+        self.target_critic.load_state_dict(weights["target_critic"])
+        if weights.get("log_ent_coef") is not None and self.log_ent_coef is not None:
+            self.log_ent_coef.data.copy_(weights["log_ent_coef"].to(self.device))
 
     # ------------------------------------------------------------------
     # SAC update
@@ -686,7 +729,7 @@ class RecurrentSAC:
 
     def _evaluate(
         self,
-        eval_env: Union[gym.Env, VecEnv],
+        eval_env: gym.Env | VecEnv,
         n_episodes: int,
     ) -> tuple[float, float]:
         """Run *n_episodes* deterministic rollouts, return mean reward & length."""
@@ -755,8 +798,8 @@ class RecurrentSAC:
         observation: np.ndarray,
         *,
         deterministic: bool = True,
-        episode_start: Optional[Union[np.ndarray, bool]] = None,
-        state: Optional[Any] = None,
+        episode_start: np.ndarray | bool | None = None,
+        state: Any | None = None,
     ) -> tuple[np.ndarray, None]:
         """SB3-compatible predict. Same interface as RecurrentPPO.predict()."""
         self.agent.eval()
@@ -806,7 +849,7 @@ class RecurrentSAC:
     # Save / Load
     # ==================================================================
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """Save model to a ``.zip`` file (config + weights)."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -839,11 +882,11 @@ class RecurrentSAC:
     @classmethod
     def load(
         cls,
-        path: Union[str, Path],
-        env: Optional[Union[gym.Env, VecEnv]] = None,
-        device: Union[str, torch.device] = "auto",
+        path: str | Path,
+        env: gym.Env | VecEnv | None = None,
+        device: str | torch.device = "auto",
         **kwargs,
-    ) -> "RecurrentSAC":
+    ) -> RecurrentSAC:
         """Load a model from a ``.zip`` file."""
         path = Path(path)
         with zipfile.ZipFile(path, "r") as zf:

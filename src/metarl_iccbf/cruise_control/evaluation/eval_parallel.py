@@ -1,16 +1,14 @@
+import glob
+import multiprocessing as mp
 import os
+import queue as pyqueue
 import sys
 import time
-import glob
-import numpy as np
-
-import multiprocessing as mp
-import queue as pyqueue
 from dataclasses import dataclass
-from typing import Tuple
 
-from tqdm import tqdm
+import numpy as np
 from scipy.io import savemat
+from tqdm import tqdm
 
 # --- Avoid oversubscription when running multiple processes ---
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -47,8 +45,8 @@ def _init_worker(progress_q, cfg):
     _CFG = cfg
 
     # Resolve env class
-    from stable_baselines3 import PPO
     from sb3_contrib import RecurrentPPO
+    from stable_baselines3 import PPO
 
     if cfg.env_type == "iccbf":
         from metarl_iccbf.cruise_control.env import RLCBFcontrol as EnvCls
@@ -98,7 +96,7 @@ class EvalConfig:
     out_mat: str = "NoiseMetaICCBFMargin_NN_fixedICs_parallel.mat"
 
 
-def _evaluate_chunk(args: Tuple[np.ndarray, np.ndarray, str]) -> str:
+def _evaluate_chunk(args: tuple[np.ndarray, np.ndarray, str]) -> str:
     """
     Evaluate a chunk of indices, save chunk arrays to disk, return the filename.
     We do NOT return big arrays over IPC.

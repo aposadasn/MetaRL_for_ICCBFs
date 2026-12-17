@@ -1,7 +1,4 @@
-import numpy as np
-from math import pi
 import symengine as se
-import sympy as sp
 from sympy.utilities.lambdify import lambdify
 
 

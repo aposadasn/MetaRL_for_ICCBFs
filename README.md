@@ -146,6 +146,8 @@ Every model in the paper is listed in `configs/paper.yaml` with its full setting
 ./run eval docking_mamba2_ppo --gpu 4 # on the paper's 5000 episodes
 ./run queue CASE CASE ... --gpu 5     # train and evaluate several in order
 ./run report                          # build the tables and figures
+./run todo                            # which models need retraining, and why
+./run auto                            # find idle GPUs and train them all
 ```
 
 It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the project folder or in `media/`, or set `MOSEKLM_LICENSE_FILE`. Git ignores the file. The command uses the `iccbf` conda environment; set `PYTHON` to use another one.
@@ -154,11 +156,18 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 
 **Training** needs a clean commit. The run uses its own copy of that commit, so you can keep editing while it trains. Training logs to Weights & Biases unless you add `--no-wandb`. Long runs should go in `tmux`.
 
+**Retraining everything on the list.** `./run auto` trains what `./run todo` lists, two at a time, on GPUs that nobody is using. Start it in `tmux`. Useful options: `--dry-run` shows what it would do, `--gpus 4,5` limits it to those GPUs, `--jobs 1` trains one at a time, and `--optional` adds the optional models. Ctrl-C stops the script but not the trainings, and you can start it again at any time. The list is `retrain` in `configs/paper.yaml`.
+
+**If a training stops,** nothing much is lost. PPO saves its full state every 10 minutes and SAC every 30, in `latest_model.zip`. `./run auto` carries on from there by itself, or use `./run train CASE --continue`. `./run stop CASE` stops one on purpose.
+
+**A finished model is never trained again, and a wrong one is never used.** A run counts as done only if its settings, filter, noise levels and number of training steps are exactly what `configs/paper.yaml` says. Otherwise it's marked `MISMATCH` with the reasons, and nothing continues, evaluates or replaces it until you correct the file or run `./run train CASE --restart`, which sets the old run aside. Before a long run starts, the noise levels are also read from the real training environments and compared.
+
 **It stops instead of guessing** when a model or episode bank is missing, when a bank doesn't have 5000 episodes, or when a model's settings differ from `configs/paper.yaml`.
 
 | What | Where |
 |---|---|
-| Trained models | `outputs/<task>/<run name>/best_model.zip` |
+| Trained models | `outputs/<task>/<run name>/best_model.zip`. New runs are named after their case, for example `outputs/docking/docking_mamba2_unfiltered/`, with the same name in Weights & Biases |
+| How a new model was trained | `settings.yaml`, `run.json` (commit, GPU, dates) and `train.log` in the same folder |
 | Evaluation results | `outputs/paper_results/<case>/`: `summary.json` and `episodes.mat` |
 | Tables and figures | `outputs/paper_results/report/` |
 

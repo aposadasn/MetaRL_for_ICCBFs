@@ -23,17 +23,17 @@ Public API:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Any, Optional, Sequence, Tuple, List
+from collections.abc import Sequence
+from typing import Any
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.cm import get_cmap
 from scipy.io import loadmat
 
 # ----------------------------- helpers -----------------------------
 
-def _total_dv(U: np.ndarray, kStop: np.ndarray, dt: float, m_vec: Optional[np.ndarray] = None) -> np.ndarray:
+def _total_dv(U: np.ndarray, kStop: np.ndarray, dt: float, m_vec: np.ndarray | None = None) -> np.ndarray:
     """
     If m_vec is provided, interpret U as FORCE [N] and return Δv = ∫ ||u||/m dt.
     If m_vec is None, interpret U as ACCEL [m/s^2] and return Δv = ∫ ||u|| dt.
@@ -55,7 +55,7 @@ def _total_dv(U: np.ndarray, kStop: np.ndarray, dt: float, m_vec: Optional[np.nd
     return out
 
 
-def _to_str_list(x) -> List[str]:
+def _to_str_list(x) -> list[str]:
     """
     Robust conversion of MATLAB-loaded string arrays to a Python list[str].
 
@@ -112,7 +112,7 @@ def _to_str_list(x) -> List[str]:
     return [str(x)]
 
 
-def _get_field(M: Dict[str, Any], *names: str, default=None):
+def _get_field(M: dict[str, Any], *names: str, default=None):
     for n in names:
         if n in M:
             return M[n]
@@ -142,7 +142,7 @@ def _ensure_T_dim(X: np.ndarray, want_last: int) -> np.ndarray:
     return X
 
 
-def _get_dt(M: Dict[str, Any], default: float = 1.0) -> float:
+def _get_dt(M: dict[str, Any], default: float = 1.0) -> float:
     dt = _get_field(M, "dt", default=None)
     if dt is None:
         return float(default)
@@ -150,14 +150,14 @@ def _get_dt(M: Dict[str, Any], default: float = 1.0) -> float:
     return dt
 
 
-def _get_actions(M: Dict[str, Any]) -> np.ndarray:
+def _get_actions(M: dict[str, Any]) -> np.ndarray:
     for k in ("u_safe", "u_rl", "uOpts", "actions"):
         if k in M and M[k] is not None and np.size(M[k]) > 0:
             return np.asarray(M[k], dtype=float)
     raise KeyError("No control field found (expected one of u_safe, u_rl, uOpts, actions).")
 
 
-def _get_num_inspected(M: Dict[str, Any], N: int, T: int) -> np.ndarray:
+def _get_num_inspected(M: dict[str, Any], N: int, T: int) -> np.ndarray:
     A = _get_field(M, "num_inspected", default=None)
     if A is None or np.size(A) == 0:
         return np.full((N, T), np.nan, dtype=float)
@@ -173,7 +173,7 @@ def _get_num_inspected(M: Dict[str, Any], N: int, T: int) -> np.ndarray:
     return A
 
 
-def _get_hsun(M: Dict[str, Any], N: int, T: int) -> np.ndarray:
+def _get_hsun(M: dict[str, Any], N: int, T: int) -> np.ndarray:
     A = _get_field(M, "h_sun", "hSUN", "HSUN", default=None)
     if A is None or np.size(A) == 0:
         return np.full((N, T), np.nan, dtype=float)
@@ -188,7 +188,7 @@ def _get_hsun(M: Dict[str, Any], N: int, T: int) -> np.ndarray:
     return A
 
 
-def _get_meta_params(M: Dict[str, Any]) -> Tuple[Optional[np.ndarray], List[str]]:
+def _get_meta_params(M: dict[str, Any]) -> tuple[np.ndarray | None, list[str]]:
     meta = _get_field(M, "meta_params", default=None)
     names = _get_field(M, "meta_param_names", default=None)
     if meta is None or names is None:
@@ -198,7 +198,7 @@ def _get_meta_params(M: Dict[str, Any]) -> Tuple[Optional[np.ndarray], List[str]
     return meta, names
 
 
-def _get_param_vectors_fallback(M: Dict[str, Any], N: int) -> Dict[str, Optional[np.ndarray]]:
+def _get_param_vectors_fallback(M: dict[str, Any], N: int) -> dict[str, np.ndarray | None]:
     """
     Fallback if meta_params is absent or incomplete.
 
@@ -207,14 +207,14 @@ def _get_param_vectors_fallback(M: Dict[str, Any], N: int) -> Dict[str, Optional
       2) Scalars saved in .mat: R_C, R_D, R_MAX (broadcast to length N)
       3) Alternative common scalar names: RC, RD, Rmax, R_MAX0, etc. (broadcast)
     """
-    def vec(name: str) -> Optional[np.ndarray]:
+    def vec(name: str) -> np.ndarray | None:
         v = _get_field(M, name, default=None)
         if v is None or np.size(v) == 0:
             return None
         v = np.asarray(v, dtype=float).reshape(-1)
         return v if v.shape[0] == N else None
 
-    def scalar(names: Sequence[str]) -> Optional[float]:
+    def scalar(names: Sequence[str]) -> float | None:
         for nm in names:
             v = _get_field(M, nm, default=None)
             if v is None or np.size(v) == 0:
@@ -246,7 +246,7 @@ def _get_param_vectors_fallback(M: Dict[str, Any], N: int) -> Dict[str, Optional
     return {"R_C": R_C_v, "R_D": R_D_v, "R_MAX": R_M_v}
 
 
-def _get_RC_RD_RMAX(M: Dict[str, Any], N: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _get_RC_RD_RMAX(M: dict[str, Any], N: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Retrieve per-episode R_C, R_D, R_MAX.
 
@@ -261,7 +261,7 @@ def _get_RC_RD_RMAX(M: Dict[str, Any], N: int) -> Tuple[np.ndarray, np.ndarray, 
     if meta is not None and len(names) > 0:
         # normalise names (strip spaces)
         names_norm = [s.strip() for s in names]
-        def idx(key: str) -> Optional[int]:
+        def idx(key: str) -> int | None:
             return names_norm.index(key) if key in names_norm else None
 
         iRC = idx("R_C")
@@ -289,7 +289,7 @@ def _crop_kstop(states: np.ndarray,
                 R_C: np.ndarray,
                 R_D: np.ndarray,
                 R_MAX: np.ndarray,
-                h_sun: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+                h_sun: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     Determine safety-crop index kStop per episode:
       kStop = min(steps_taken, first_k where any of (hKOZ,hKIZ,hSUN) < 0)
@@ -347,7 +347,7 @@ def _latex_table(values_by_method: Sequence[np.ndarray],
                  caption: str,
                  label: str,
                  fmt: str = "{:.2f}",
-                 safety_rates: Optional[Sequence[float]] = None) -> str:
+                 safety_rates: Sequence[float] | None = None) -> str:
     lines = []
     lines.append(r"\begin{table}[H]")
     lines.append(r"\centering")
@@ -427,8 +427,8 @@ def _plot_kiz_annulus(ax, Rlo: float, Rhi: float):
 
 def plot_inspection_comparison(
     mat_paths: Sequence[str],
-    model_names: Optional[Sequence[str]] = None,
-    save_prefix: Optional[str] = None,
+    model_names: Sequence[str] | None = None,
+    save_prefix: str | None = None,
     stride_traj: int = 5,
     stride_ts: int = 5,
     Nsucc_plot: int = 500,
@@ -438,7 +438,7 @@ def plot_inspection_comparison(
     tol_inspected: float = 1e-9,
     kiz_nominal: float = 800.0,
     kiz_band: float = 0.10,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Loads N .mat files and produces:
       - main 5×N plot
@@ -778,7 +778,7 @@ def plot_inspection_threeway(
     rnn_mat: str,
     model_names: Sequence[str] = ("ICCBF", "MLP-tuned ICCBF", "RNN-tuned ICCBF"),
     **kwargs,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Legacy 3-model wrapper. Delegates to :func:`plot_inspection_comparison`."""
     return plot_inspection_comparison(
         mat_paths=[baseline_mat, mlp_mat, rnn_mat],

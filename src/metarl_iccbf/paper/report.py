@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Optional
 
 from metarl_iccbf.paper.cases import NETWORK_LABEL, RESULTS, ROOT, Case, Paper
 
 REPORT = RESULTS / "report"
 
 
-def load(case: Case) -> Optional[dict]:
+def load(case: Case) -> dict | None:
     path = case.result_dir / "summary.json"
     return json.loads(path.read_text()) if path.exists() else None
 
@@ -24,7 +23,7 @@ def sig(x: float, n: int = 3) -> str:
     return f"{float(s):.0f}" if "e" in s else s.rstrip(".")
 
 
-def pct(x: Optional[float]) -> str:
+def pct(x: float | None) -> str:
     return "--" if x is None else sig(x)
 
 

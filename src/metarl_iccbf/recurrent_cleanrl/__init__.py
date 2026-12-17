@@ -1,5 +1,6 @@
-from .ppo import RecurrentPPO, Mamba2PPO
-from .agent import Mamba2ActorCritic, GRUActorCritic
+from .agent import GRUActorCritic, Mamba2ActorCritic
+from .ppo import Mamba2PPO, RecurrentPPO
+
 
 # Lazy imports to avoid pulling in mamba_ssm (CUDA) at import time
 def __getattr__(name):

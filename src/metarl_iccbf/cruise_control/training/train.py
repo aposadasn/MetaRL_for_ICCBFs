@@ -19,29 +19,28 @@ Usage::
 
 from __future__ import annotations
 
-import gc
 import argparse
-import warnings
+import gc
 import multiprocessing
-from pathlib import Path
+import warnings
 from datetime import datetime
-from typing import Literal, Optional
+from pathlib import Path
+from typing import Literal
 
-import torch.nn as nn
-from stable_baselines3.common.vec_env import SubprocVecEnv
 from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.vec_env import SubprocVecEnv
+from torch import nn
 
 from metarl_iccbf.recurrent_cleanrl.configs import (
     cruise_control_config,
     cruise_control_gru_config,
-    cruise_control_lstm_ppo_config,
-    cruise_control_sac_config,
     cruise_control_gru_sac_config,
+    cruise_control_lstm_ppo_config,
     cruise_control_lstm_sac_config,
+    cruise_control_sac_config,
 )
 from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO
 from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
-
 
 # ---------------------------------------------------------------------
 # Utilities
@@ -98,36 +97,36 @@ def train_recurrent(
     seed: int = 123,
 
     # ---- Network architecture ----
-    layers: Optional[int] = None,
-    nodes: Optional[int] = None,
+    layers: int | None = None,
+    nodes: int | None = None,
     activation_fn: type[nn.Module] = nn.Tanh,
 
     # ---- Mamba2 parameters (ignored when model_type="gru") ----
-    mamba_d_model: Optional[int] = None,
-    mamba_d_state: Optional[int] = None,
-    mamba_d_conv: Optional[int] = None,
-    mamba_expand: Optional[int] = None,
-    mamba_headdim: Optional[int] = None,
+    mamba_d_model: int | None = None,
+    mamba_d_state: int | None = None,
+    mamba_d_conv: int | None = None,
+    mamba_expand: int | None = None,
+    mamba_headdim: int | None = None,
 
     # ---- GRU parameters (ignored when model_type="mamba2") ----
-    hidden_size: Optional[int] = None,
+    hidden_size: int | None = None,
 
     # ---- RL hyperparameters ----
     total_episodes: int = 100_000,
-    approx_episode_len: Optional[int] = None,
-    learning_rate: Optional[float] = None,
+    approx_episode_len: int | None = None,
+    learning_rate: float | None = None,
     lr_type: Literal["C", "D"] = "D",
-    gamma: Optional[float] = None,
-    gae_lambda: Optional[float] = None,
-    clip_range: Optional[float] = None,
-    ent_coef: Optional[float] = None,
-    target_kl: Optional[float] = None,
-    n_epochs: Optional[int] = None,
-    batch_size: Optional[int] = None,
-    n_steps: Optional[int] = None,
+    gamma: float | None = None,
+    gae_lambda: float | None = None,
+    clip_range: float | None = None,
+    ent_coef: float | None = None,
+    target_kl: float | None = None,
+    n_epochs: int | None = None,
+    batch_size: int | None = None,
+    n_steps: int | None = None,
 
     # ---- Burn-in ----
-    burn_in: Optional[int] = None,
+    burn_in: int | None = None,
 
     # ---- Parallelism ----
     num_env: int = 28,
@@ -137,9 +136,9 @@ def train_recurrent(
 
     # ---- Logging ----
     root_log_dir: str = "outputs/cruise_control",
-    training_name: Optional[str] = None,
-    wandb_project: Optional[str] = None,
-    wandb_resume_id: Optional[str] = None,
+    training_name: str | None = None,
+    wandb_project: str | None = None,
+    wandb_resume_id: str | None = None,
 ):
     """Train a recurrent PPO policy for cruise control.
 
@@ -360,37 +359,37 @@ def train_mamba2_sac(
     seed: int = 123,
 
     # ---- Network architecture ----
-    layers: Optional[int] = None,
-    nodes: Optional[int] = None,
+    layers: int | None = None,
+    nodes: int | None = None,
     activation_fn: type[nn.Module] = nn.ReLU,
 
     # ---- Mamba2 parameters (ignored when model_type="gru") ----
-    mamba_d_model: Optional[int] = None,
-    mamba_d_state: Optional[int] = None,
-    mamba_d_conv: Optional[int] = None,
-    mamba_expand: Optional[int] = None,
-    mamba_headdim: Optional[int] = None,
+    mamba_d_model: int | None = None,
+    mamba_d_state: int | None = None,
+    mamba_d_conv: int | None = None,
+    mamba_expand: int | None = None,
+    mamba_headdim: int | None = None,
 
     # ---- GRU parameters (ignored when model_type="mamba2") ----
-    hidden_size: Optional[int] = None,
+    hidden_size: int | None = None,
 
     # ---- SAC hyperparameters ----
     total_episodes: int = 50_000,
-    approx_episode_len: Optional[int] = None,
-    learning_rate: Optional[float] = None,
+    approx_episode_len: int | None = None,
+    learning_rate: float | None = None,
     lr_type: Literal["C", "D"] = "C",
-    gamma: Optional[float] = None,
-    tau: Optional[float] = None,
+    gamma: float | None = None,
+    tau: float | None = None,
     ent_coef: str = "auto",
     target_entropy: str = "auto",
-    ent_coef_min: Optional[float] = None,
-    buffer_size: Optional[int] = None,
-    chunk_len: Optional[int] = None,
-    burn_in: Optional[int] = None,
-    batch_size: Optional[int] = None,
-    learning_starts: Optional[int] = None,
-    train_freq: Optional[int] = None,
-    gradient_steps: Optional[int] = None,
+    ent_coef_min: float | None = None,
+    buffer_size: int | None = None,
+    chunk_len: int | None = None,
+    burn_in: int | None = None,
+    batch_size: int | None = None,
+    learning_starts: int | None = None,
+    train_freq: int | None = None,
+    gradient_steps: int | None = None,
 
     # ---- Env reward shaping ----
     per_step_vel_penalty: bool = True,
@@ -405,9 +404,9 @@ def train_mamba2_sac(
 
     # ---- Logging ----
     root_log_dir: str = "outputs/cruise_control",
-    training_name: Optional[str] = None,
-    wandb_project: Optional[str] = None,
-    wandb_resume_id: Optional[str] = None,
+    training_name: str | None = None,
+    wandb_project: str | None = None,
+    wandb_resume_id: str | None = None,
 ):
     """Train a recurrent SAC policy for cruise control.
 

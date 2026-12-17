@@ -15,18 +15,19 @@ import io
 import json
 import math
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Optional, Union
+from typing import Any
 
 import gymnasium as gym
 import numpy as np
 import torch
-import torch.nn as nn
 from stable_baselines3.common.vec_env import DummyVecEnv, VecEnv
+from torch import nn
 
 from .agent import GRUActorCritic, LSTMActorCritic, Mamba2ActorCritic
 from .buffer import RolloutBuffer
-
+from .progress import Progress
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -61,7 +62,7 @@ class PopArtNormalizer:
         return values * self.sigma + self.mu
 
 
-def _get_device(device: Union[str, torch.device]) -> torch.device:
+def _get_device(device: str | torch.device) -> torch.device:
     if device == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(device)
@@ -113,7 +114,7 @@ class RecurrentPPO:
 
     def __init__(
         self,
-        env: Optional[Union[gym.Env, VecEnv]],
+        env: gym.Env | VecEnv | None,
         *,
         # -- Model selection --
         model_type: str = "mamba2",
@@ -126,20 +127,20 @@ class RecurrentPPO:
         mamba_expand: int = 2,
         mamba_headdim: int = 64,
         # -- Network --
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
         ortho_init: bool = True,
         log_std_init: float = -1.6094,
         # -- PPO --
-        learning_rate: Union[float, Callable[[float], float]] = 1e-4,
+        learning_rate: float | Callable[[float], float] = 1e-4,
         gamma: float = 0.99,
         gae_lambda: float = 0.95,
         clip_range: float = 0.1,
-        clip_range_vf: Optional[float] = None,
+        clip_range_vf: float | None = None,
         ent_coef: float = 0.01,
         vf_coef: float = 0.5,
         max_grad_norm: float = 0.5,
-        target_kl: Optional[float] = 0.02,
+        target_kl: float | None = 0.02,
         n_steps: int = 200,
         n_epochs: int = 10,
         batch_size: int = 512,
@@ -155,17 +156,17 @@ class RecurrentPPO:
         mdmm_entropy: bool = False,
         mdmm_H_target: float = 1.0,
         mdmm_H_decay: float = 0.0,
-        mdmm_eta_tilde: Optional[float] = None,
+        mdmm_eta_tilde: float | None = None,
         # -- PopArt value normalization --
         popart: bool = False,
         popart_beta: float = 3e-4,
         # -- Misc --
-        seed: Optional[int] = None,
-        device: Union[str, torch.device] = "auto",
+        seed: int | None = None,
+        device: str | torch.device = "auto",
         verbose: int = 1,
         # -- Internal (used by load()) --
-        obs_dim: Optional[int] = None,
-        act_dim: Optional[int] = None,
+        obs_dim: int | None = None,
+        act_dim: int | None = None,
     ):
         self.device = _get_device(device)
         self.verbose = verbose
@@ -212,7 +213,7 @@ class RecurrentPPO:
         else:
             self._last_w = None
 
-        self._rollout_episode_obj_returns: "np.ndarray | None" = None
+        self._rollout_episode_obj_returns: np.ndarray | None = None
 
         # ---- MDMM entropy control ----
         self.mdmm_entropy = mdmm_entropy
@@ -287,7 +288,7 @@ class RecurrentPPO:
         )
 
         # ---- Hyperparams ----
-        self._lr_schedule: Optional[Callable[[float], float]] = None
+        self._lr_schedule: Callable[[float], float] | None = None
         if callable(learning_rate) and not isinstance(learning_rate, (int, float)):
             self._lr_schedule = learning_rate
             self._base_lr = learning_rate(1.0)
@@ -364,10 +365,10 @@ class RecurrentPPO:
         )
 
         # ---- Running state for rollout collection ----
-        self._last_actor_states: Optional[Any] = None
-        self._last_critic_states: Optional[Any] = None
-        self._last_obs: Optional[Union[np.ndarray, dict[str, np.ndarray]]] = None
-        self._last_episode_starts: Optional[np.ndarray] = None
+        self._last_actor_states: Any | None = None
+        self._last_critic_states: Any | None = None
+        self._last_obs: np.ndarray | dict[str, np.ndarray] | None = None
+        self._last_episode_starts: np.ndarray | None = None
 
         # ---- Burn-in context (previous rollout's tail) ----
         self._context_obs = np.zeros(
@@ -378,8 +379,8 @@ class RecurrentPPO:
         )
 
         # ---- Predict state (for inference / eval) ----
-        self._predict_actor_states: Optional[Any] = None
-        self._predict_critic_states: Optional[Any] = None
+        self._predict_actor_states: Any | None = None
+        self._predict_critic_states: Any | None = None
 
         # ---- Logging ----
         self.num_timesteps = 0
@@ -393,17 +394,22 @@ class RecurrentPPO:
         self,
         total_timesteps: int,
         *,
-        eval_env: Optional[Union[gym.Env, VecEnv]] = None,
-        eval_freq: Optional[int] = None,
+        eval_env: gym.Env | VecEnv | None = None,
+        eval_freq: int | None = None,
         n_eval_episodes: int = 10,
-        best_model_save_path: Optional[str] = None,
-        log_path: Optional[str] = None,
+        best_model_save_path: str | None = None,
+        log_path: str | None = None,
         wandb_run: Any = None,
-        tb_log_dir: Optional[str] = None,
-        tb_log_name: Optional[str] = None,
+        tb_log_dir: str | None = None,
+        tb_log_name: str | None = None,
         progress_bar: bool = True,
-    ) -> "RecurrentPPO":
+        progress_minutes: float = 10.0,
+    ) -> RecurrentPPO:
         """Main training loop.
+
+        Every ``progress_minutes`` the full training state goes to ``latest_model.zip`` in
+        ``best_model_save_path``. If that file is already there, an earlier run was interrupted
+        and this call continues it. The file is removed when training finishes.
 
         Returns *self* for chaining.
         """
@@ -422,6 +428,10 @@ class RecurrentPPO:
             "results": [],
             "ep_lengths": [],
         }
+
+        # ---- Continue an interrupted run ----
+        progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
+        best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
 
         # ---- Progress bar ----
         pbar = None
@@ -578,6 +588,8 @@ class RecurrentPPO:
                         else:
                             print(best_msg)
 
+            progress.save_if_due(best_mean_reward, eval_results)
+
         # ---- Cleanup ----
         if pbar is not None:
             pbar.close()
@@ -592,8 +604,23 @@ class RecurrentPPO:
                 results=np.array(eval_results["results"]),
                 ep_lengths=np.array(eval_results["ep_lengths"]),
             )
+        progress.finish()
 
         return self
+
+    # ---- What `save()` leaves out, for progress.py ----
+    def _extra_state(self) -> dict[str, Any]:
+        return {"optimizer": self.optimizer.state_dict(), "popart_norm": self.popart_norm,
+                "mdmm_lambda": getattr(self, "mdmm_lambda", None)}
+
+    def _restore_extra(self, extra: dict[str, Any]) -> None:
+        self.optimizer.load_state_dict(extra["optimizer"])
+        self.popart_norm = extra["popart_norm"]
+        if extra["mdmm_lambda"] is not None:
+            self.mdmm_lambda = extra["mdmm_lambda"]
+
+    def _restore_weights(self, weights: dict[str, Any]) -> None:
+        self.agent.load_state_dict(weights)
 
     # ------------------------------------------------------------------
     # Rollout collection
@@ -904,7 +931,7 @@ class RecurrentPPO:
 
     def _evaluate(
         self,
-        eval_env: Union[gym.Env, VecEnv],
+        eval_env: gym.Env | VecEnv,
         n_episodes: int,
     ) -> tuple[float, float]:
         """Run *n_episodes* deterministic rollouts, return mean reward & length."""
@@ -1006,8 +1033,8 @@ class RecurrentPPO:
         observation: np.ndarray,
         *,
         deterministic: bool = True,
-        episode_start: Optional[Union[np.ndarray, bool]] = None,
-        state: Optional[Any] = None,
+        episode_start: np.ndarray | bool | None = None,
+        state: Any | None = None,
     ) -> tuple[np.ndarray, None]:
         """SB3-compatible predict.
 
@@ -1119,7 +1146,7 @@ class RecurrentPPO:
     # Save / Load
     # ==================================================================
 
-    def save(self, path: Union[str, Path]) -> None:
+    def save(self, path: str | Path) -> None:
         """Save model to a ``.zip`` file (config + weights)."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1143,11 +1170,11 @@ class RecurrentPPO:
     @classmethod
     def load(
         cls,
-        path: Union[str, Path],
-        env: Optional[Union[gym.Env, VecEnv]] = None,
-        device: Union[str, torch.device] = "auto",
+        path: str | Path,
+        env: gym.Env | VecEnv | None = None,
+        device: str | torch.device = "auto",
         **kwargs,
-    ) -> "RecurrentPPO":
+    ) -> RecurrentPPO:
         """Load a model from a ``.zip`` file.
 
         Parameters

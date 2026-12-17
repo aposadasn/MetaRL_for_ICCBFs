@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict, Any, Optional, Tuple
+from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.io as sio
-import matplotlib.pyplot as plt
 
 
 def plot_cruisecontrol_da_bound_violins(
@@ -15,10 +15,10 @@ def plot_cruisecontrol_da_bound_violins(
     baseline_mat: str,
     mlp_mat: str,
     rnn_mat: str,
-    save_prefix: Optional[str] = None,   # e.g. "figs/cc_da_level4" (saves PNG); None => no save
-    data_dir: Optional[str] = None,      # default: outputs/data/cruise_control
+    save_prefix: str | None = None,   # e.g. "figs/cc_da_level4" (saves PNG); None => no save
+    data_dir: str | None = None,      # default: outputs/data/cruise_control
     # --- validation settings (defaults match your CLI script) ---
-    hw: Tuple[float, float] = (2.0, 2.0),
+    hw: tuple[float, float] = (2.0, 2.0),
     stride: int = 5,
     da_order: int = 4,
     M: int = 10,
@@ -36,9 +36,9 @@ def plot_cruisecontrol_da_bound_violins(
     # --- plotting settings ---
     which: str = "boundary",              # "boundary" or "centre"
     abs_vals: bool = True,                # match your nonnegative slack-style plot
-    clip_quantiles: Optional[Tuple[float, float]] = (0.0, 0.995),
-    figsize: Tuple[float, float] = (14.5, 4.6),
-) -> Dict[str, Any]:
+    clip_quantiles: tuple[float, float] | None = (0.0, 0.995),
+    figsize: tuple[float, float] = (14.5, 4.6),
+) -> dict[str, Any]:
     """
     Runs DA-bound Monte-Carlo validation (creates mc_bounds_slack_data.mat) for
     baseline/MLP/RNN cruise-control rollouts, then produces clean violin plots.
@@ -100,7 +100,7 @@ def plot_cruisecontrol_da_bound_violins(
     }
 
     # ---------- robust slack loader ----------
-    def _load_slacks(mat_slack_path: str) -> Dict[str, np.ndarray]:
+    def _load_slacks(mat_slack_path: str) -> dict[str, np.ndarray]:
         D = sio.loadmat(mat_slack_path, squeeze_me=True, struct_as_record=False)
         suffix = "boundary" if which == "boundary" else "centre"
 
@@ -141,7 +141,7 @@ def plot_cruisecontrol_da_bound_violins(
     raw = {m: _load_slacks(p) for m, p in slack_paths.items()}
 
     # ---------- stats (signed slack for violations) ----------
-    def _stats(x: np.ndarray) -> Dict[str, float]:
+    def _stats(x: np.ndarray) -> dict[str, float]:
         x = x[np.isfinite(x)]
         n = int(x.size)
         nv = int(np.sum(x < 0.0))

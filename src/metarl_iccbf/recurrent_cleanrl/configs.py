@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
-
 
 # ---------------------------------------------------------------------
 # Mamba2 configs
@@ -38,7 +36,7 @@ class Mamba2Config:
     gae_lambda: float
     clip_range: float
     ent_coef: float
-    target_kl: Optional[float]
+    target_kl: float | None
     n_epochs: int
     batch_size: int
     n_steps: int
@@ -143,7 +141,7 @@ class GRUConfig:
     gae_lambda: float
     clip_range: float
     ent_coef: float
-    target_kl: Optional[float]
+    target_kl: float | None
     n_epochs: int
     batch_size: int
     n_steps: int

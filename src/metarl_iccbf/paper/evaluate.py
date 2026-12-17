@@ -8,13 +8,21 @@ import multiprocessing as mp
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
-from metarl_iccbf.paper.cases import ROOT, Case, Paper, PaperError, check_model, git, read_checkpoint, uncommitted
+from metarl_iccbf.paper.cases import (
+    ROOT,
+    Case,
+    Paper,
+    PaperError,
+    check_model,
+    git,
+    read_checkpoint,
+    uncommitted,
+)
 from metarl_iccbf.paper.metrics import summarize
-from metarl_iccbf.paper.train import state
+from metarl_iccbf.paper.train import require_match, state
 
 # Length of the bank's per-episode arrays comes from its initial states.
 STATES = {"cc": "init_states", "docking": "x0s", "inspection": "x0s"}
@@ -38,6 +46,8 @@ def load_bank(case: Case, expected: int) -> dict[str, np.ndarray]:
 
 
 def run_evaluator(case: Case, bank: Path, out: Path, workers: int) -> None:
+    if not case.filter:
+        raise PaperError(f"{case.name}: the evaluators can't run a model without the filter yet")
     policy = {"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network]
     device = "cuda" if case.network == "mamba2" else "cpu"
     common = dict(ics_path=str(bank), model_path=str(case.checkpoint), policy_type=policy, algo=case.algo,
@@ -62,7 +72,7 @@ def run_evaluator(case: Case, bank: Path, out: Path, workers: int) -> None:
     e.evaluate_parallel(cfg)
 
 
-def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: Optional[int] = None, force: bool = False,
+def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = None, force: bool = False,
              quick_model: bool = False) -> dict:
     """Evaluate a case and save episodes.mat and summary.json.
 
@@ -80,6 +90,8 @@ def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: Optional[int]
         raise PaperError(f"{case.name} has no model: expected {case.checkpoint.relative_to(ROOT)}")
     if not quick_model and (now := state(case)) != "trained":
         raise PaperError(f"{case.name} hasn't finished training: {now}")
+    if not quick_model:
+        require_match(case)
     out = ROOT / "outputs" / "paper_quick" / f"{case.name}_eval" if episodes else case.result_dir
     if not episodes and (out / "summary.json").exists() and not force:
         raise PaperError(f"{case.name} is already evaluated. Use --force to replace the result.")

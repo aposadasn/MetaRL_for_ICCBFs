@@ -74,8 +74,8 @@ def main():
             parser.error("--ics-path is required when using --parallel")
 
         from metarl_iccbf.docking.evaluation.eval_parallel import (
-            evaluate_parallel,
             EvalConfig,
+            evaluate_parallel,
         )
 
         out_mat = args.out_mat or _auto_mat_name(args.model_path, "parallel")

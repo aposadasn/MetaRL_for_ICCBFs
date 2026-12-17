@@ -15,7 +15,6 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-
 # ---------------------------------------------------------------------------
 # Sequence Replay Buffer
 # ---------------------------------------------------------------------------
@@ -97,6 +96,17 @@ class SequenceReplayBuffer:
 
         self._pos += 1
         self._size = min(self._size + 1, self.capacity)
+
+    _ARRAYS = ("obs", "actions", "rewards", "next_obs", "episode_starts", "dones")
+
+    def state(self) -> dict:
+        """The filled part of the buffer, without copying it."""
+        return {"pos": self._pos, **{k: torch.from_numpy(getattr(self, k)[:self._size]) for k in self._ARRAYS}}
+
+    def restore(self, state: dict) -> None:
+        self._pos, self._size = state["pos"], len(state["obs"])
+        for k in self._ARRAYS:
+            getattr(self, k)[:self._size] = state[k].numpy()
 
     def sample(
         self,

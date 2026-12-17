@@ -1,7 +1,7 @@
-import symengine as se
-from sympy.utilities.lambdify import lambdify
 import numpy as np
+import symengine as se
 from daceypy import DA
+from sympy.utilities.lambdify import lambdify
 
 
 class ICCBF:

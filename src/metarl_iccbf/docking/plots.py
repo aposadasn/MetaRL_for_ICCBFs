@@ -47,21 +47,21 @@ Optional (used if available):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Any, Optional, Tuple, List, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from scipy.io import loadmat
 
 
-def load_mat(path: str) -> Dict[str, Any]:
+def load_mat(path: str) -> dict[str, Any]:
     """Load a MATLAB .mat as a flat dict; drop MATLAB metadata keys."""
     D = loadmat(path, squeeze_me=True, struct_as_record=False)
     return {k: v for k, v in D.items() if not k.startswith("__")}
 
 
-def _as_2d(arr: Any) -> Optional[np.ndarray]:
+def _as_2d(arr: Any) -> np.ndarray | None:
     """Convert hs/Vs/etc to shape (N, Nt) when possible."""
     if arr is None:
         return None
@@ -75,7 +75,7 @@ def _as_2d(arr: Any) -> Optional[np.ndarray]:
     return a
 
 
-def _get_tvec(M: Dict[str, Any], Nt: int) -> Tuple[np.ndarray, float]:
+def _get_tvec(M: dict[str, Any], Nt: int) -> tuple[np.ndarray, float]:
     if "tvec_full" in M and np.size(M["tvec_full"]) >= 2:
         t = np.asarray(M["tvec_full"]).reshape(-1)
     else:
@@ -84,7 +84,7 @@ def _get_tvec(M: Dict[str, Any], Nt: int) -> Tuple[np.ndarray, float]:
     return t, dt
 
 
-def _get_control_array(M: Dict[str, Any]) -> Optional[np.ndarray]:
+def _get_control_array(M: dict[str, Any]) -> np.ndarray | None:
     """Return control array as (N, Nt, du) if possible."""
     for key in ("uOpts", "actions", "u_safe", "u_rl", "actionStore"):
         if key in M and M[key] is not None:
@@ -96,7 +96,7 @@ def _get_control_array(M: Dict[str, Any]) -> Optional[np.ndarray]:
     return None
 
 
-def _infer_failures(M: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
+def _infer_failures(M: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     """Infer failure episodes and first failure indices.
 
     Returns:
@@ -123,7 +123,7 @@ def _infer_failures(M: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
     return np.zeros(N, dtype=bool), np.full(N, Nt, dtype=int)
 
 
-def _infer_docking_success(M: Dict[str, Any], is_fail: np.ndarray, lenvec: int) -> np.ndarray:
+def _infer_docking_success(M: dict[str, Any], is_fail: np.ndarray, lenvec: int) -> np.ndarray:
     """Return is_docked bool array (True = successfully docked).
 
     Uses the ``docked`` field saved by eval_parallel if present.
@@ -138,7 +138,7 @@ def _infer_docking_success(M: Dict[str, Any], is_fail: np.ndarray, lenvec: int) 
     return ~is_fail  # fallback
 
 
-def _compute_kstop(M: Dict[str, Any], i: int, Nt: int, is_fail_i: bool, k_fail_i: int) -> int:
+def _compute_kstop(M: dict[str, Any], i: int, Nt: int, is_fail_i: bool, k_fail_i: int) -> int:
     """Plot stop index (1..Nt)."""
     eps0 = 1e-10
 
@@ -179,7 +179,7 @@ def _compute_kstop(M: Dict[str, Any], i: int, Nt: int, is_fail_i: bool, k_fail_i
     return int(k_stop)
 
 
-def _total_thrust(M: Dict[str, Any], i: int, k_stop: int, dt: float, m: float = 1.0) -> float:
+def _total_thrust(M: dict[str, Any], i: int, k_stop: int, dt: float, m: float = 1.0) -> float:
     """Return total ΔV [m/s] for episode *i*.
 
     Dynamics use km-based units (mu in km³/s²), so control/m gives km/s².
@@ -214,7 +214,7 @@ def _plot_cones(ax: plt.Axes, R: float, alpha0: float, alphaT: float, half_angle
     ax.plot(R * np.cos(alphaT + th), R * np.sin(alphaT + th), linestyle=":", linewidth=1.0)
 
 
-def _violin_box(ax: plt.Axes, data: List[np.ndarray], labels: Sequence[str]) -> None:
+def _violin_box(ax: plt.Axes, data: list[np.ndarray], labels: Sequence[str]) -> None:
     clean = [d[~np.isnan(d)] for d in data]
     positions = np.arange(1, len(labels) + 1)
     # violinplot requires at least one data point per dataset; skip empty ones
@@ -231,11 +231,11 @@ def _violin_box(ax: plt.Axes, data: List[np.ndarray], labels: Sequence[str]) -> 
 
 
 def _latex_table_from_arrays(
-    u_totals: List[np.ndarray],
+    u_totals: list[np.ndarray],
     names: Sequence[str],
-    safety_rates: Optional[Sequence[float]] = None,
-    dock_rates: Optional[Sequence[float]] = None,
-    u_totals_docked: Optional[List[np.ndarray]] = None,
+    safety_rates: Sequence[float] | None = None,
+    dock_rates: Sequence[float] | None = None,
+    u_totals_docked: list[np.ndarray] | None = None,
 ) -> str:
     rows = []
     for j, (name, u) in enumerate(zip(names, u_totals)):
@@ -298,8 +298,8 @@ def _latex_table_from_arrays(
 
 def plot_docking_comparison(
     mat_paths: Sequence[str],
-    model_names: Optional[Sequence[str]] = None,
-    save_prefix: Optional[str] = None,
+    model_names: Sequence[str] | None = None,
+    save_prefix: str | None = None,
     stride_traj: int = 5,
     stride_ts: int = 1,
     Nsucc_plot: int = 1000,
@@ -309,7 +309,7 @@ def plot_docking_comparison(
     omega_deg: float = 0.6,
     cone_half_deg: float = 10.0,
     alpha0_deg: float = 0.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """N-way docking comparison (grid + violin + latex table).
 
     Parameters
@@ -330,9 +330,9 @@ def plot_docking_comparison(
     Nref = np.asarray(Ms[0]["states"]).shape[0]
 
     # Per-model time vectors and Nt (may differ, e.g. 101 vs 100)
-    tvecs: List[np.ndarray] = []
-    dts: List[float] = []
-    Nts: List[int] = []
+    tvecs: list[np.ndarray] = []
+    dts: list[float] = []
+    Nts: list[int] = []
     for M in Ms:
         Nt_m = np.asarray(M["states"]).shape[1]
         Nts.append(Nt_m)
@@ -598,10 +598,10 @@ def plot_docking_threeway(
     baseline_mat: str,
     mlp_mat: str,
     rnn_mat: str,
-    save_prefix: Optional[str] = None,
-    model_names: Tuple[str, str, str] = ("ICCBF", "MLP-tuned ICCBF", "RNN-tuned ICCBF"),
+    save_prefix: str | None = None,
+    model_names: tuple[str, str, str] = ("ICCBF", "MLP-tuned ICCBF", "RNN-tuned ICCBF"),
     **kwargs,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Legacy 3-way wrapper around :func:`plot_docking_comparison`."""
     return plot_docking_comparison(
         mat_paths=[baseline_mat, mlp_mat, rnn_mat],

@@ -10,14 +10,12 @@ network heads:
 from __future__ import annotations
 
 from itertools import chain
-from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.distributions import Normal
 
 from .agent import _build_mlp, _ortho_init
-
 
 # ---------------------------------------------------------------------------
 # Squashed Gaussian
@@ -95,12 +93,14 @@ class Mamba2SACAgent(nn.Module):
         mamba_d_conv: int = 4,
         mamba_expand: int = 2,
         mamba_headdim: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.ReLU,
     ):
         super().__init__()
 
-        from mamba_ssm.modules.mamba2 import Mamba2  # noqa: F401  # lazy: avoid import at module level
+        from mamba_ssm.modules.mamba2 import (
+            Mamba2,  # lazy: avoid import at module level
+        )
 
         if net_arch is None:
             net_arch = {"pi": [256, 256], "qf": [256, 256]}
@@ -331,8 +331,8 @@ class Mamba2SACAgent(nn.Module):
         self,
         obs: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Batch actor forward using parallel scan.
 
@@ -370,9 +370,9 @@ class Mamba2SACAgent(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        target_modules: Optional[nn.ModuleDict] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        target_modules: nn.ModuleDict | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Compute Q1, Q2 values for (obs_sequence, actions).
 
@@ -447,7 +447,7 @@ class GRUSACAgent(nn.Module):
         act_dim: int,
         *,
         hidden_size: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.ReLU,
     ):
         super().__init__()
@@ -645,8 +645,8 @@ class GRUSACAgent(nn.Module):
         self,
         obs: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Batch actor forward using sequential GRU scan.
 
@@ -684,9 +684,9 @@ class GRUSACAgent(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        target_modules: Optional[nn.ModuleDict] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        target_modules: nn.ModuleDict | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Compute Q1, Q2 values for (obs_sequence, actions).
 
@@ -764,7 +764,7 @@ class LSTMSACAgent(nn.Module):
         act_dim: int,
         *,
         hidden_size: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.ReLU,
     ):
         super().__init__()
@@ -971,8 +971,8 @@ class LSTMSACAgent(nn.Module):
         self,
         obs: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Batch actor forward using sequential LSTM scan.
 
@@ -1010,9 +1010,9 @@ class LSTMSACAgent(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        target_modules: Optional[nn.ModuleDict] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        target_modules: nn.ModuleDict | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Compute Q1, Q2 values for (obs_sequence, actions).
 

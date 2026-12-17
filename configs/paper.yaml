@@ -7,6 +7,8 @@
 #   unknown       nobody recorded this value. `./run eval` prints what the
 #                 checkpoint says; a case with unknowns can't be trained.
 #   waiting_for   needs code that isn't written yet, so the case won't run.
+#   environment   noise levels (1 sigma), under the names env.py uses. Every training
+#                 checks that its environments really have them.
 #   published     what Table 6 says: fuel mean, fuel std, safe %, completion %.
 
 wandb_project: metarl-iccbf
@@ -20,6 +22,7 @@ tasks:
     bank: outputs/data/cruise_control/cruise_control_episode_bank.npz
     runs: outputs/cruise_control
     fuel_unit: N s
+    environment: {use_noise: true, d_noise_std: 2.0, v_noise_std: 0.5, thrust_noise_std: 0.1}   # m, m/s, N
   docking:
     title: Cooperative docking
     dt: 0.5
@@ -27,6 +30,9 @@ tasks:
     bank: outputs/data/docking/docking_episode_bank.npz
     runs: outputs/docking
     fuel_unit: m/s
+    environment: &docking_environment   # km, km/s, rad, fraction of the thrust, rad
+      {use_noise: true, pos_noise_std: 1.0e-4, vel_noise_std: 2.0e-6, phase_noise_std: 1.745e-3,
+       thrust_mag_noise_frac: 0.02, thrust_dir_noise_std: 1.745e-3}
   docking_adv:
     title: Adversarial docking
     dt: 0.5
@@ -34,6 +40,7 @@ tasks:
     bank: outputs/data/docking/docking_episode_bank.npz
     runs: outputs/docking
     fuel_unit: m/s
+    environment: *docking_environment
   inspection:
     title: Cooperative inspection
     dt: 10.0
@@ -41,6 +48,8 @@ tasks:
     bank: outputs/data/inspection/inspection_episode_bank.npz
     runs: outputs/inspection
     fuel_unit: m/s
+    environment: &inspection_environment   # m, m/s, fraction of the thrust, rad, rad. Only used by cases with noise: true
+      {sigma_pos: 0.1, sigma_vel: 0.002, sigma_u_mag: 0.05, sigma_beta: 1.745e-3, sigma_gamma: 1.745e-3}
   inspection_adv:
     title: Adversarial inspection
     dt: 10.0
@@ -48,6 +57,7 @@ tasks:
     bank: outputs/data/inspection/inspection_episode_bank.npz
     runs: outputs/inspection
     fuel_unit: m/s
+    environment: *inspection_environment
 
 # learning_rate + lr_type: "C" = constant, "D" = decreases linearly to 1%.
 recipes:
@@ -135,8 +145,8 @@ cases:
   cc_mamba2_sac:
     {task: cc, network: mamba2, algo: sac, recipe: cc_sac, wandb: 0g4o8bun,
      run: Mamba2SAC_CruiseControl_20260313_135132, published: [3.90, 0.449, 98.8, null],
-     change: {lr_type: C},
-     note: "stopped at 7.4M of 20M steps; W&B says gradient_steps 200, the model says 4"}
+     change: {lr_type: C, total_episodes: 50000},
+     note: "trained for 10M steps, half as many as the other cruise control models; W&B says 20M and gradient_steps 200, the model says 4"}
 
   # ---------------------------------------------------------------- docking
   docking_lstm_ppo:
@@ -218,31 +228,76 @@ cases:
 
   # Inspection trained with the noise the paper describes.
   inspection_mamba2_noise:
-    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true,
-     waiting_for: "thrust noise that matches Eq. 27"}
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true}
   inspection_lstm_noise:
-    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true,
-     waiting_for: "thrust noise that matches Eq. 27"}
+    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true}
 
   # Reviewer Q2: the same training without the safety filter.
   docking_mamba2_unfiltered:
-    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
-     waiting_for: "a switch to turn the filter off"}
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false}
   docking_adv_mamba2_unfiltered:
-    {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
-     waiting_for: "a switch to turn the filter off"}
+    {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false}
   inspection_mamba2_unfiltered:
-    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false,
-     waiting_for: "a switch to turn the filter off, and thrust noise that matches Eq. 27"}
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false}
   docking_lstm_unfiltered:
-    {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false,
-     waiting_for: "a switch to turn the filter off"}
+    {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false}
   docking_adv_lstm_unfiltered:
-    {task: docking_adv, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false,
-     waiting_for: "a switch to turn the filter off"}
+    {task: docking_adv, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false}
   inspection_lstm_unfiltered:
-    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true, filter: false,
-     waiting_for: "a switch to turn the filter off, and thrust noise that matches Eq. 27"}
+    {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true, filter: false}
+
+  # Optional: the rest of the inspection models, trained with noise.
+  inspection_gru_noise:
+    {task: inspection, network: gru, algo: ppo, recipe: inspection_ppo, noise: true}
+  inspection_adv_mamba2_noise:
+    {task: inspection_adv, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true,
+     change: {learning_rate: 1.0e-4, target_kl: 0.05}}
+  inspection_adv_lstm_noise:
+    {task: inspection_adv, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true}
+  inspection_adv_gru_noise:
+    {task: inspection_adv, network: gru, algo: ppo, recipe: inspection_ppo, noise: true}
+  inspection_mamba2_sac_noise:
+    {task: inspection, network: mamba2, algo: sac, recipe: inspection_sac, noise: true}
+  inspection_lstm_sac_noise:
+    {task: inspection, network: lstm, algo: sac, recipe: inspection_sac, noise: true,
+     note: "the original's settings weren't all recorded, so this uses the other SAC models' settings"}
+  inspection_gru_sac_noise:
+    {task: inspection, network: gru, algo: sac, recipe: inspection_sac, noise: true}
+  # Optional: SAC models that got fewer training steps than the models they are compared with.
+  cc_mamba2_sac_full:
+    {task: cc, network: mamba2, algo: sac, recipe: cc_sac}
+  cc_gru_sac_full:
+    {task: cc, network: gru, algo: sac, recipe: cc_sac}
+  docking_gru_sac_full:
+    {task: docking, network: gru, algo: sac, recipe: docking_sac}
+  # Optional: the GRU version of docking_lstm_mamba2_settings.
+  docking_gru_mamba2_settings:
+    {task: docking, network: gru, algo: ppo, recipe: docking_mamba2_ppo}
+
+# What `./run todo` lists and `./run auto` trains, most important first.
+retrain:
+  needed:
+    - {case: inspection_mamba2_noise, why: "the paper says inspection was trained with noise, but it wasn't"}
+    - {case: docking_mamba2_unfiltered, why: "reviewer Q2, Table 8: policy without the filter"}
+    - {case: docking_adv_mamba2_unfiltered, why: "reviewer Q2, Table 8: policy without the filter"}
+    - {case: inspection_mamba2_unfiltered, why: "reviewer Q2, Table 8: policy without the filter"}
+    - {case: docking_lstm_mamba2_settings, why: "is Mamba2 the only one that docks, or were its settings better?"}
+    - {case: inspection_lstm_noise, why: "same noise as Mamba2, so the two can be compared"}
+    - {case: docking_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
+    - {case: docking_adv_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
+    - {case: inspection_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
+  optional:
+    - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_adv_lstm_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_adv_gru_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_mamba2_sac_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_lstm_sac_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: inspection_gru_sac_noise, why: "Table 6: trained without the noise the paper describes"}
+    - {case: docking_gru_mamba2_settings, why: "same question as docking_lstm_mamba2_settings, for GRU"}
+    - {case: docking_gru_sac_full, why: "Table 6: had a quarter of the training steps of its rivals"}
+    - {case: cc_mamba2_sac_full, why: "Table 6: had half the training steps of its rivals"}
+    - {case: cc_gru_sac_full, why: "Table 6: had half the training steps of its rivals"}
 
 tables:
   main:          # Table 6, tab:coop_uncoop_summary

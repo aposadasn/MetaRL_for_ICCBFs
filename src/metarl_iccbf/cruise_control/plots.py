@@ -35,24 +35,24 @@ out = plot_cruisecontrol_threeway(
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict, Any, Optional, Sequence, Tuple, List
+from collections.abc import Sequence
+from typing import Any
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from scipy.io import loadmat
 
 
 # -----------------------------
 # Loading helpers
 # -----------------------------
-def load_mat(path: str) -> Dict[str, Any]:
+def load_mat(path: str) -> dict[str, Any]:
     """Load a MATLAB .mat as a flat dict; drop MATLAB metadata keys."""
     D = loadmat(path, squeeze_me=True, struct_as_record=False)
     return {k: v for k, v in D.items() if not k.startswith("__")}
 
 
-def _as_2d_h_or_v(arr: Any) -> Optional[np.ndarray]:
+def _as_2d_h_or_v(arr: Any) -> np.ndarray | None:
     """Convert hs/Vs to shape (N, Nt) when possible."""
     if arr is None:
         return None
@@ -66,7 +66,7 @@ def _as_2d_h_or_v(arr: Any) -> Optional[np.ndarray]:
     return a
 
 
-def _get_tvec(M: Dict[str, Any], Nt: int) -> Tuple[np.ndarray, float]:
+def _get_tvec(M: dict[str, Any], Nt: int) -> tuple[np.ndarray, float]:
     if "tvec_full" in M and np.size(M["tvec_full"]) >= 2:
         t = np.asarray(M["tvec_full"]).reshape(-1)
     else:
@@ -101,7 +101,7 @@ def simulate_max_brake(x0: np.ndarray, T: float = 40.0, dt: float = 0.1) -> bool
     return True
 
 
-def slice_model_by_episode(M: Dict[str, Any], idx_keep: np.ndarray, n_ref: int) -> Dict[str, Any]:
+def slice_model_by_episode(M: dict[str, Any], idx_keep: np.ndarray, n_ref: int) -> dict[str, Any]:
     """Slice every ndarray whose first dimension matches n_ref."""
     out = dict(M)
     for k, v in M.items():
@@ -126,7 +126,7 @@ def get_tidx_ts(k_end: int, stride_ts: int, sampling_mode: str, Nsamp_ts: int) -
     return tidx
 
 
-def compute_kstop(M: Dict[str, Any], i: int, Nt: int, k_fail_i: int, is_fail_i: bool) -> int:
+def compute_kstop(M: dict[str, Any], i: int, Nt: int, k_fail_i: int, is_fail_i: bool) -> int:
     """
     True end index for plotting (removes trailing zero padding).
     - If failure: stop at first failure (k_fail_i)
@@ -188,7 +188,7 @@ def compute_kstop(M: Dict[str, Any], i: int, Nt: int, k_fail_i: int, is_fail_i: 
     return int(k_stop)
 
 
-def compute_total_thrust(M: Dict[str, Any], i: int, k_end: int, dt: float) -> float:
+def compute_total_thrust(M: dict[str, Any], i: int, k_end: int, dt: float) -> float:
     """
     Integral of ||u|| dt. Uses uOpts if present; else uses actionStore[:,0] proxy.
     Robust to uOpts stored as:
@@ -222,7 +222,7 @@ def compute_total_thrust(M: Dict[str, Any], i: int, k_end: int, dt: float) -> fl
 def thrust_totals_table_latex(
     uTotals: np.ndarray,
     model_names: Sequence[str],
-    safety_rates: Optional[Sequence[float]] = None,
+    safety_rates: Sequence[float] | None = None,
 ) -> str:
     """
     Produce a compact LaTeX table string with mean/std/median/q25/q75/safety%/N.
@@ -285,7 +285,7 @@ def plot_cruisecontrol_threeway(
     rnn_mat: str,
     model_names: Sequence[str] = ("ICCBF", "MLP-tuned ICCBF", "RNN-tuned ICCBF"),
     **kwargs,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Legacy 3-model wrapper. Delegates to :func:`plot_cruisecontrol`."""
     return plot_cruisecontrol(
         mat_paths=[baseline_mat, mlp_mat, rnn_mat],
@@ -296,7 +296,7 @@ def plot_cruisecontrol_threeway(
 
 def plot_cruisecontrol(
     mat_paths: Sequence[str],
-    model_names: Optional[Sequence[str]] = None,
+    model_names: Sequence[str] | None = None,
     stride_traj: int = 10,
     stride_ts: int = 2,
     sampling_mode: str = "linspace",  # "stride" or "linspace"
@@ -306,12 +306,12 @@ def plot_cruisecontrol(
     seed: int = 1,
     linex_max: float = 160.0,
     v_max_plot: float = 30.0,
-    h_ylim: Tuple[float, float] = (0.0, 150.0),
-    V_ylim: Tuple[float, float] = (0.0, 700.0),
+    h_ylim: tuple[float, float] = (0.0, 150.0),
+    V_ylim: tuple[float, float] = (0.0, 700.0),
     cmap_name: str = "turbo",
-    save_prefix: Optional[str] = None,
+    save_prefix: str | None = None,
     skip_viability_filter: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Create the MATLAB-style cruise-control figure + violin plot + LaTeX table
     for an arbitrary number of models.
@@ -448,7 +448,7 @@ def plot_cruisecontrol(
     if abs(umax - umin) < 1e-12:
         umax = umin + 1.0
 
-    def color_of(uval: float) -> Tuple[float, float, float, float]:
+    def color_of(uval: float) -> tuple[float, float, float, float]:
         u = min(max(uval, umin), umax)
         alpha = (u - umin) / (umax - umin)
         idx = int(np.floor(alpha * (cmap.N - 1)))
@@ -583,7 +583,7 @@ def plot_cruisecontrol(
     # Violin plot + LaTeX table over ALL viable episodes
     # -----------------------------
     uTotals_full = np.full((n_models, nEp_viable), np.nan, dtype=float)
-    safety_rates: List[float] = []
+    safety_rates: list[float] = []
 
     for j in range(n_models):
         M = models_sliced[j]

@@ -11,7 +11,7 @@ timesteps.
 
 from __future__ import annotations
 
-from typing import Generator, Optional
+from collections.abc import Generator
 
 import numpy as np
 import torch
@@ -107,7 +107,7 @@ class RolloutBuffer:
         self,
         context_obs: np.ndarray,
         context_episode_starts: np.ndarray,
-        context_weights: Optional[np.ndarray] = None,
+        context_weights: np.ndarray | None = None,
     ) -> None:
         """Store burn-in context from the previous rollout.
 
@@ -127,7 +127,7 @@ class RolloutBuffer:
         episode_start: np.ndarray,
         value: np.ndarray,
         log_prob: np.ndarray,
-        w: Optional[np.ndarray] = None,
+        w: np.ndarray | None = None,
     ) -> None:
         """Record one timestep across all environments."""
         self.obs[self.pos] = obs

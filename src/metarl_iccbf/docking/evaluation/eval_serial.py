@@ -6,10 +6,10 @@ to a .mat file.
 
 import time
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from scipy.io import savemat
 from tqdm import tqdm
 
@@ -23,7 +23,7 @@ def evaluate_serial(
     algo: Literal["ppo", "sac"] = "ppo",
     dt: float = 0.5,
     TOF: float = 50.0,
-    out_mat: Optional[str] = None,
+    out_mat: str | None = None,
     out_dir: str = "ResultsEval",
     plot: bool = True,
     init_da: bool = True,

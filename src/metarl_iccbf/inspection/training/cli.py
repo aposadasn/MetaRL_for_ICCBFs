@@ -106,6 +106,7 @@ def main():
 
     if args.fixed_ic:
         import math
+
         import numpy as np
         fixed_ic_arr = np.array([95.0, 0.0, 0.0, 0.0, 0.0, 0.0, math.pi / 2.0], dtype=np.float64)
     else:

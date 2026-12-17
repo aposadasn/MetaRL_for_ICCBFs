@@ -2,26 +2,30 @@
 # Also scale Lgh right
 import copy
 import json
-from typing import Optional, Dict, Any
+from math import *
+from typing import Any
 
 import gymnasium as gym
-from gymnasium import spaces
-from math import *
+
 # from sympy import symbols, diff, cos, sin, sqrt, Function, Matrix
 import numpy as np
-
+from gymnasium import spaces
 from scipy import integrate
-from .goal_and_qp import DockingCase
-from .dynamics import dynamicsAndControl
+
 from .barriers import ICCBF
+from .dynamics import dynamicsAndControl
+from .goal_and_qp import DockingCase
+
 
 class RLCBFcontrol(gym.Env):
 
     def __init__(self, dt, deterministic=False, nInitstates=10, setconst=False,
                  adversarial=False, tof=50.0, adv_omega_min=None, adv_omega_max=None,
                  adv_delta_omega=None, adv_delta_omega_max=None,
-                 morl: bool = False):
-        super(RLCBFcontrol, self).__init__()
+                 morl: bool = False, use_filter: bool = True):
+        """use_filter=False: the action is the thrust itself (2 values), with no ICCBF terms, margin or QP."""
+        super().__init__()
+        self.use_filter = bool(use_filter)
       
         self.onestep = False 
         self.TOF = tof
@@ -119,9 +123,9 @@ class RLCBFcontrol(gym.Env):
             1.2*om_for_scaling*(self.TOF+0.5)
         ])
 
-        num_actions = 4
-        aa_lb = np.array([-1, -1, -1, -1]) 
-        aa_ub = np.array([ 1,  1,  1,  1]) 
+        num_actions = 4 if self.use_filter else 2
+        aa_lb = -np.ones(num_actions, dtype=int)
+        aa_ub = np.ones(num_actions, dtype=int)
         self.aa_00 = np.ones(num_actions) * 0.35
         
         self.action_space = spaces.Box(low=aa_lb, high=aa_ub, dtype=np.float64)
@@ -372,8 +376,13 @@ class RLCBFcontrol(gym.Env):
 
         return w_zeta * v_zeta + w_branch * v_branch
 
-    def step(self, action):
-        
+    def _limit(self, u):
+        """Scale a thrust back to the maximum if it exceeds it."""
+        size = np.linalg.norm(u)
+        return u / size * self.umax if size > self.umax else u
+
+    def _filtered_thrust(self, action, om_for_iccbf):
+        """Thrust from the ICCBF-QP, with the gains the policy chose."""
         acoef1 =2.0*(action[0]+1.0)/2.0
         acoef2 =2.0*(action[1]+1.0)/2.0
         hslack = 0.01 + 0.5*(action[2] + 1.0)*(1.0- 0.01)
@@ -391,26 +400,6 @@ class RLCBFcontrol(gym.Env):
             Lslack = 0.1
             acoef1 = 0.25
             acoef2 = 0.85
-    
-    
-        tstepCurrent = self.tstep
-
-        # ---------- Adversarial omega routing ----------
-        if self.adversarial:
-            om_for_iccbf = self.om_iccbf
-            om_for_dynamics = self.om_true
-        else:
-            om_for_iccbf = self.om
-            om_for_dynamics = self.om
-
-        if self.tt.size == 1:
-            t0 = 0.0
-        else:
-            t0 = np.squeeze(self.tt)[-1]
-
-        tf = t0 + tstepCurrent
-        tf = round(tf,6)
-        self.tt = np.append(self.tt, tf)
 
         # ICCBF computation uses stale omega (in adversarial mode)
         self.dynamics.om = om_for_iccbf
@@ -475,7 +464,34 @@ class RLCBFcontrol(gym.Env):
         # self._cert_last = packed
         # if self.store_cert_history:
         #     self._cert_hist.append(packed)
-   
+
+        return uOpt
+
+    def step(self, action):
+        tstepCurrent = self.tstep
+
+        # ---------- Adversarial omega routing ----------
+        if self.adversarial:
+            om_for_iccbf = self.om_iccbf
+            om_for_dynamics = self.om_true
+        else:
+            om_for_iccbf = self.om
+            om_for_dynamics = self.om
+
+        if self.tt.size == 1:
+            t0 = 0.0
+        else:
+            t0 = np.squeeze(self.tt)[-1]
+
+        tf = t0 + tstepCurrent
+        tf = round(tf,6)
+        self.tt = np.append(self.tt, tf)
+
+        if self.use_filter:
+            uOpt = self._filtered_thrust(action, om_for_iccbf)
+        else:
+            uOpt = self._limit(np.clip(np.asarray(action, dtype=float).reshape(2), -1.0, 1.0) * self.umax)
+
         uOpt = self.apply_control_noise(uOpt)
       
         if np.linalg.norm(uOpt) > self.umax: 
@@ -633,7 +649,7 @@ class RLCBFcontrol(gym.Env):
     
     
     
-    def _pack_cert(self, cert: Dict[str, Any]) -> Dict[str, float]:
+    def _pack_cert(self, cert: dict[str, Any]) -> dict[str, float]:
         """
         Convert certificate dict -> flat numeric record (json/mat friendly).
         Missing fields become NaN / defaults.
@@ -690,7 +706,7 @@ class RLCBFcontrol(gym.Env):
 
         return rec
 
-    def get_last_certificate(self) -> Optional[Dict[str, float]]:
+    def get_last_certificate(self) -> dict[str, float] | None:
         """Retrieve the most recent packed cert record (or None)."""
         return getattr(self, "_cert_last", None)
 
@@ -705,8 +721,7 @@ class RLCBFcontrol(gym.Env):
         """
         hist = self.get_episode_certificate_history()
         with open(path, "w", encoding="utf-8") as f:
-            for rec in hist:
-                f.write(json.dumps(rec) + "\n")
+            f.writelines(json.dumps(rec) + "\n" for rec in hist)
 
     def save_episode_certificates_npz(self, path: str):
         """

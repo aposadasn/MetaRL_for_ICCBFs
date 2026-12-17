@@ -33,13 +33,12 @@ Notes:
     so the script applies the same scaling as env.step() before using a1,a2.
 """
 
-import os
 import argparse
+import os
+
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.io as sio
-import matplotlib.pyplot as plt
-import math
-
 from daceypy import DA
 
 

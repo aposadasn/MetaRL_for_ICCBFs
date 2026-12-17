@@ -2,14 +2,14 @@
 # - Removes ALL "certification"/local-validity logic and related penalties
 # - Keeps: episode spec loading, param randomisation, DA-based margins (nu1/nu2/nu3), ICCBF-QP, noise, reward, terminations
 
-import numpy as np
-import gymnasium as gym
-from gymnasium import spaces
 import cvxpy as cp
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
 
 from metarl_iccbf.inspection.barriers import ICCBF
-from metarl_iccbf.inspection.margin import ICCBFInspectionDA
 from metarl_iccbf.inspection.dynamics import dynamicsAndControl
+from metarl_iccbf.inspection.margin import ICCBFInspectionDA
 from metarl_iccbf.inspection.observation import ObservationModel
 
 
@@ -30,7 +30,12 @@ class InspectionEnv(gym.Env):
         morl_coverage_threshold: float = 0.8,
         morl_objective_set: str = "fuel",
         fixed_ic: "np.ndarray | None" = None,
+        use_filter: bool = True,
     ):
+        """use_filter=False: the policy's thrust is used as it is, with no ICCBF terms, margin or QP."""
+        if enableCBFtunning and not use_filter:
+            raise ValueError("there are no filter gains to tune when use_filter is False")
+        self.use_filter = bool(use_filter)
         if morl_objective_set not in ("fuel", "time"):
             raise ValueError(
                 f"morl_objective_set must be 'fuel' or 'time', got {morl_objective_set!r}"
@@ -69,8 +74,8 @@ class InspectionEnv(gym.Env):
         self.base_R_C = float(self.R_C)
         self.base_R_MAX = float(self.R_MAX)
         self.base_U_MAX = float(self.U_MAX)
-        self.base_r_orbit = float(6771.0e3)  # m
-        self.r = float(6771.0e3)
+        self.base_r_orbit = 6771.0e3  # m
+        self.r = 6771.0e3
 
         self.n = np.sqrt(self.mu / self.base_r_orbit**3)
 
@@ -109,7 +114,7 @@ class InspectionEnv(gym.Env):
         # Noise settings
         # -------------------------
         self.enable_actuation_noise = enableNoise
-        self.sigma_u_mag = 0.05  # N
+        self.sigma_u_mag = 0.05  # fraction of the commanded thrust (Eq. 27)
         self.sigma_beta = np.deg2rad(0.1)  # rad
         self.sigma_gamma = np.deg2rad(0.1)  # rad
 
@@ -341,7 +346,7 @@ class InspectionEnv(gym.Env):
         db = float(rng.normal(0.0, self.sigma_beta))
         dg = float(rng.normal(0.0, self.sigma_gamma))
 
-        u_kE = max(0.0, u_k + du)
+        u_kE = u_k * (1.0 + du)
         betaE = beta + db
         gammaE = gamma + dg
 
@@ -576,8 +581,8 @@ class InspectionEnv(gym.Env):
         P_cx, P_cy, P_cz = map(float, P_c.tolist())
 
         # scales (no extra helpers)
-        posS = float(800.0)  # metres
-        velS = float(10.0)
+        posS = 800.0  # metres
+        velS = 10.0
 
         # angle -> [-1,1] (no clip)
         theta_s = float(np.mod(theta_s, 2.0 * np.pi))
@@ -757,53 +762,56 @@ class InspectionEnv(gym.Env):
         u_cmd = np.clip(action[:3], -1.0, 1.0) * self.U_MAX
         u_rl = self._sat_axis(u_cmd, self.U_MAX)
 
-        # 2) map remaining actions -> [0,1]
-        if self.enableCBFtunning:
-            idx = 3
-            hslack1 = (action[idx + 0] + 1.0) / 2.0
-            hslack2 = (action[idx + 1] + 1.0) / 2.0
-            hslack3 = (action[idx + 2] + 1.0) / 2.0
-            a1 = (action[idx + 3] + 1.0) / 2.0
-            a2 = (action[idx + 4] + 1.0) / 2.0
-            b1 = (action[idx + 5] + 1.0) / 2.0
-            b2 = (action[idx + 6] + 1.0) / 2.0
-            c1 = (action[idx + 7] + 1.0) / 2.0
-            c2 = (action[idx + 8] + 1.0) / 2.0
-        else:
-            hslack1 = 0.05
-            hslack2 = 0.05
-            hslack3 = 0.05
-            a1 = 0.05
-            a2 = 0.05
-            b1 = 0.05
-            b2 = 0.05
-            c1 = 0.05
-            c2 = 0.05
+        if self.use_filter:
+            # 2) map remaining actions -> [0,1]
+            if self.enableCBFtunning:
+                idx = 3
+                hslack1 = (action[idx + 0] + 1.0) / 2.0
+                hslack2 = (action[idx + 1] + 1.0) / 2.0
+                hslack3 = (action[idx + 2] + 1.0) / 2.0
+                a1 = (action[idx + 3] + 1.0) / 2.0
+                a2 = (action[idx + 4] + 1.0) / 2.0
+                b1 = (action[idx + 5] + 1.0) / 2.0
+                b2 = (action[idx + 6] + 1.0) / 2.0
+                c1 = (action[idx + 7] + 1.0) / 2.0
+                c2 = (action[idx + 8] + 1.0) / 2.0
+            else:
+                hslack1 = 0.05
+                hslack2 = 0.05
+                hslack3 = 0.05
+                a1 = 0.05
+                a2 = 0.05
+                b1 = 0.05
+                b2 = 0.05
+                c1 = 0.05
+                c2 = 0.05
 
-        # 3) Safety filter (ICCBF-QP)
-        u_safe, solved, h1, h2, h3 = self.getControl(
-            hslack1=hslack1,
-            hslack2=hslack2,
-            hslack3=hslack3,
-            a1=a1,
-            a2=a2,
-            b1=b1,
-            b2=b2,
-            c1=c1,
-            c2=c2,
-            u_rl=u_rl,
-        )
-
-        if (not solved) or (u_safe is None):
-            print(
-                f"QP FAILED | step={self.steps_done} "
-                f"| h1(KOZ)={h1:.4f} h2(KIZ)={h2:.4f} h3(sun)={h3:.4f} "
-                f"| r={np.linalg.norm(self.state[:3]):.1f}m "
-                f"| |u_rl|={np.linalg.norm(u_rl):.4f}"
+            # 3) Safety filter (ICCBF-QP)
+            u_safe, solved, h1, h2, h3 = self.getControl(
+                hslack1=hslack1,
+                hslack2=hslack2,
+                hslack3=hslack3,
+                a1=a1,
+                a2=a2,
+                b1=b1,
+                b2=b2,
+                c1=c1,
+                c2=c2,
+                u_rl=u_rl,
             )
-            u_safe = u_rl.copy()
-        min_h = float(min(h1, h2, h3))
-        self.last_min_h = min_h
+
+            if (not solved) or (u_safe is None):
+                print(
+                    f"QP FAILED | step={self.steps_done} "
+                    f"| h1(KOZ)={h1:.4f} h2(KIZ)={h2:.4f} h3(sun)={h3:.4f} "
+                    f"| r={np.linalg.norm(self.state[:3]):.1f}m "
+                    f"| |u_rl|={np.linalg.norm(u_rl):.4f}"
+                )
+                u_safe = u_rl.copy()
+            min_h = float(min(h1, h2, h3))
+            self.last_min_h = min_h
+        else:
+            u_safe, solved = u_rl.copy(), True
 
         u_safe = self._sat_axis(u_safe, self.U_MAX)
 

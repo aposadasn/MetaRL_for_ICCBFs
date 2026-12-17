@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import yaml
 
@@ -48,6 +48,7 @@ class Task:
     bank: Path
     runs: Path
     fuel_unit: str
+    environment: dict[str, Any]
 
     @property
     def family(self) -> str:
@@ -67,12 +68,12 @@ class Case:
     settings: dict[str, Any]
     run: str
     original: bool
-    wandb: Optional[str] = None
+    wandb: str | None = None
     noise: bool = False
     filter: bool = True
-    waiting_for: Optional[str] = None
-    note: Optional[str] = None
-    published: Optional[list] = None
+    waiting_for: str | None = None
+    note: str | None = None
+    published: list | None = None
 
     @property
     def label(self) -> str:
@@ -94,9 +95,44 @@ class Case:
     def unknown(self) -> list[str]:
         return sorted(k for k, v in self.settings.items() if v == UNKNOWN)
 
+    @property
+    def environment(self) -> dict[str, Any]:
+        """What the training environments must look like, by attribute name."""
+        e, family = dict(self.task.environment), self.task.family
+        if family != "cc":
+            e.update(use_filter=self.filter, adversarial=self.task.adversarial)
+        if family == "docking":
+            e.update(TOF=self.task.tof, tstepOriginal=self.task.dt)
+        if family == "inspection":
+            e.update(DT=self.task.dt, enable_actuation_noise=self.noise, enable_state_meas_noise=self.noise,
+                     enable_param_randomisation=True)
+        return e
+
+    @property
+    def planned_steps(self) -> int | None:
+        """Training steps of a finished run: whole PPO rollouts, or SAC's last step in every environment."""
+        s = self.settings
+        if UNKNOWN in (s["total_episodes"], s["num_env"]):
+            return None
+        total = s["total_episodes"] * s["episode_len"]
+        if self.algo == "ppo":
+            rollout = s["n_steps"] * s["num_env"]
+            return total // rollout * rollout
+        return -(-total // s["num_env"]) * s["num_env"]
+
+    @property
+    def progress_file(self) -> Path:
+        """Written every 10 minutes (SAC: 30), so an interrupted run can continue."""
+        return self.run_dir / "latest_model.zip"
+
+    @property
+    def action_size(self) -> int | None:
+        """With the filter the policy also (or only) chooses filter gains; without it, just the thrust."""
+        return {"docking": (2, 4), "inspection": (3, 12)}.get(self.task.family, (None, None))[self.filter]
+
 
 class Paper:
-    def __init__(self, path: Optional[Path] = None):
+    def __init__(self, path: Path | None = None):
         self.path = path or CODE_ROOT / "configs" / "paper.yaml"
         raw = yaml.safe_load(self.path.read_text())
         self.wandb_project: str = raw["wandb_project"]
@@ -108,12 +144,14 @@ class Paper:
             for k, t in raw["tasks"].items()
         }
         self.cases = {k: self._case(k, dict(c), raw) for k, c in raw["cases"].items()}
+        self.retrain: dict = raw["retrain"]
 
         folders = [c.run_dir for c in self.cases.values()]
         if len(set(folders)) != len(folders):
             raise PaperError("two cases in paper.yaml use the same run folder")
         used = [c for t in self.tables.values() for row in t for c in row["cases"]]
         used += [c for f in self.figures.values() for c in f["cases"]]
+        used += [r["case"] for group in self.retrain.values() for r in group]
         for name in used:
             self[name]
 
@@ -169,20 +207,29 @@ def read_checkpoint(path: Path) -> tuple[dict, dict]:
     return config, state
 
 
-def check_model(case: Case, config: dict) -> list[str]:
-    """Stop if a model isn't the one the case describes. Returns the values that were unknown."""
+def compare_model(case: Case, config: dict) -> tuple[list[str], list[str]]:
+    """How a model's saved settings differ from the case, and values the case lists as unknown."""
     wrong, found = differences(case.settings, config)
     if config.get("model_type", case.network) != case.network:
         wrong.insert(0, f"network: paper.yaml says {case.network}, the model has {config['model_type']}")
     if ("gae_lambda" in config) != (case.algo == "ppo"):
         wrong.insert(0, f"the model wasn't trained with {case.algo.upper()}")
+    size = (config.get("act_space") or {}).get("shape")
+    if size and case.action_size and list(size) != [case.action_size]:
+        wrong.insert(0, f"the model has {size[0]} actions, not {case.action_size}: wrong filter setting")
+    return wrong, found
+
+
+def check_model(case: Case, config: dict) -> list[str]:
+    """Stop if a model isn't the one the case describes. Returns the values that were unknown."""
+    wrong, found = compare_model(case, config)
     if wrong:
         raise PaperError(f"{case.name}: the model doesn't match paper.yaml:\n  " + "\n  ".join(wrong))
     return found
 
 
 def git(*args: str) -> str:
-    r = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(ROOT), *args], check=False, capture_output=True, text=True)
     if r.returncode:
         raise PaperError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout.strip()

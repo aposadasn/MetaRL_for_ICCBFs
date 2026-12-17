@@ -4,8 +4,8 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
+from metarl_iccbf.cruise_control.evaluation.eval_parallel import EvalConfig, evaluate_parallel
 from metarl_iccbf.cruise_control.evaluation.eval_serial import evaluate_serial
-from metarl_iccbf.cruise_control.evaluation.eval_parallel import evaluate_parallel, EvalConfig
 
 
 def _auto_mat_name(model_path: str, mode: str) -> str:

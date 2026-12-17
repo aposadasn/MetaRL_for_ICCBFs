@@ -1,6 +1,4 @@
 import numpy as np
-import cvxpy as cp
-from scipy.linalg import expm  # for exact ZOH discretization
 
 
 class dynamicsAndControl:

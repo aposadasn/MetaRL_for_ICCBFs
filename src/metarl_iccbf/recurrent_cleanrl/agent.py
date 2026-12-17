@@ -17,12 +17,10 @@ All expose:
 from __future__ import annotations
 
 import math
-from typing import Optional
 
 import torch
-import torch.nn as nn
+from torch import nn
 from torch.distributions import Normal
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -93,7 +91,7 @@ class Mamba2ActorCritic(nn.Module):
         mamba_d_conv: int = 4,
         mamba_expand: int = 2,
         mamba_headdim: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
         ortho_init: bool = True,
         log_std_init: float = -1.6094,
@@ -243,7 +241,7 @@ class Mamba2ActorCritic(nn.Module):
         actor_states: tuple[torch.Tensor, torch.Tensor],
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -314,7 +312,7 @@ class Mamba2ActorCritic(nn.Module):
         actor_states: tuple[torch.Tensor, torch.Tensor],
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         tuple[torch.Tensor, torch.Tensor],
@@ -365,10 +363,10 @@ class Mamba2ActorCritic(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        w: Optional[torch.Tensor] = None,
-        context_w: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        w: torch.Tensor | None = None,
+        context_w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Evaluate actions on batched sequences using parallel scan.
 
@@ -446,7 +444,7 @@ class Mamba2ActorCritic(nn.Module):
         obs: torch.Tensor,
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
         """Single-step value prediction.
 
@@ -511,9 +509,9 @@ class Mamba2ActorCritic(nn.Module):
         obs: torch.Tensor,
         episode_starts: torch.Tensor,
         mamba: nn.Module,
-        proj: Optional[nn.Linear] = None,
-        body_list: Optional[nn.ModuleList] = None,
-        w: Optional[torch.Tensor] = None,
+        proj: nn.Linear | None = None,
+        body_list: nn.ModuleList | None = None,
+        w: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Run ``mamba.forward()`` with ``seq_idx`` for episode boundaries.
 
@@ -584,7 +582,7 @@ class GRUActorCritic(nn.Module):
         act_dim: int,
         *,
         hidden_size: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
         ortho_init: bool = True,
         log_std_init: float = -1.6094,
@@ -671,7 +669,7 @@ class GRUActorCritic(nn.Module):
         actor_states: torch.Tensor,
         critic_states: torch.Tensor,
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -724,7 +722,7 @@ class GRUActorCritic(nn.Module):
         actor_states: torch.Tensor,
         critic_states: torch.Tensor,
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Like ``step()`` but returns the action mean (no sampling).
 
@@ -757,10 +755,10 @@ class GRUActorCritic(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        w: Optional[torch.Tensor] = None,
-        context_w: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        w: torch.Tensor | None = None,
+        context_w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Evaluate actions on batched sequences.
 
@@ -817,7 +815,7 @@ class GRUActorCritic(nn.Module):
         obs: torch.Tensor,
         critic_states: torch.Tensor,
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Single-step value prediction.
 
@@ -917,7 +915,7 @@ class LSTMActorCritic(nn.Module):
         act_dim: int,
         *,
         hidden_size: int = 64,
-        net_arch: Optional[dict[str, list[int]]] = None,
+        net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
         ortho_init: bool = True,
         log_std_init: float = -1.6094,
@@ -1010,7 +1008,7 @@ class LSTMActorCritic(nn.Module):
         actor_states: tuple[torch.Tensor, torch.Tensor],
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -1063,7 +1061,7 @@ class LSTMActorCritic(nn.Module):
         actor_states: tuple[torch.Tensor, torch.Tensor],
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         tuple[torch.Tensor, torch.Tensor],
@@ -1100,10 +1098,10 @@ class LSTMActorCritic(nn.Module):
         obs: torch.Tensor,
         actions: torch.Tensor,
         episode_starts: torch.Tensor,
-        context_obs: Optional[torch.Tensor] = None,
-        context_episode_starts: Optional[torch.Tensor] = None,
-        w: Optional[torch.Tensor] = None,
-        context_w: Optional[torch.Tensor] = None,
+        context_obs: torch.Tensor | None = None,
+        context_episode_starts: torch.Tensor | None = None,
+        w: torch.Tensor | None = None,
+        context_w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Evaluate actions on batched sequences.
 
@@ -1160,7 +1158,7 @@ class LSTMActorCritic(nn.Module):
         obs: torch.Tensor,
         critic_states: tuple[torch.Tensor, torch.Tensor],
         episode_starts: torch.Tensor,
-        w: Optional[torch.Tensor] = None,
+        w: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor]]:
         """Single-step value prediction.
 

@@ -19,8 +19,7 @@ from __future__ import annotations
 
 import os
 import time
-from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 import numpy as np
 from scipy.io import savemat
@@ -40,7 +39,7 @@ def evaluate_serial(
     enable_param_randomisation: bool = True,
     enableNoise: bool = False,
     dvWeight: float = 10.0,
-    out_mat: Optional[str] = None,
+    out_mat: str | None = None,
     out_dir: str = "ResultsEval/inspection",
     plot: bool = True,
 ) -> str:

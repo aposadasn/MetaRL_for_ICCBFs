@@ -1,24 +1,15 @@
-import time
 import copy
+from math import *
+
 import cvxpy as cp
 import gymnasium as gym
-from gymnasium import spaces
-import random
-from math import *
-import torch as th
-
 import numpy as np
-import pandas as pd
-import torch
-import matplotlib.pyplot as plt
-from matplotlib.patches import Circle
-from typing import Callable, Type
+from gymnasium import spaces
 from scipy import integrate
-from scipy.optimize import minimize 
-from scipy.integrate import trapezoid
-from scipy import integrate
+
 # from iccbfs import ICCBF
 from metarl_iccbf.cruise_control.barriers import ICCBF
+
 # from ya import YA
 # My Classes
 # from propagations import Propagations
@@ -28,7 +19,7 @@ class RLCBFcontrol(gym.Env):
 
 
     def __init__(self, dt, deterministic=False):
-        super(RLCBFcontrol, self).__init__()
+        super().__init__()
    
         self.r_scale = 1.0   # km / LU  = 1 Re
         self.v_scale = 1.0   # km/s / LU/TU
