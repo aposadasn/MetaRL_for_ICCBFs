@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
-import multiprocessing as mp
+import os
 import shutil
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -45,35 +47,70 @@ def load_bank(case: Case, expected: int) -> dict[str, np.ndarray]:
     return bank
 
 
-def run_evaluator(case: Case, bank: Path, out: Path, workers: int) -> None:
-    if not case.filter:
-        raise PaperError(f"{case.name}: the evaluators can't run a model without the filter yet")
+def is_evaluated(case: Case) -> bool:
+    """Is there a full evaluation of the model that is in the run folder now?"""
+    path = case.result_dir / "summary.json"
+    return (path.exists() and case.checkpoint.exists()
+            and json.loads(path.read_text())["model_sha256"] == file_hash(case.checkpoint))
+
+
+def _lock_file(case: Case) -> Path:
+    return case.result_dir.with_name(f"{case.name}.lock")
+
+
+def is_being_evaluated(case: Case) -> bool:
+    if not _lock_file(case).exists():
+        return False
+    with _lock_file(case).open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return True
+    return False
+
+
+@contextmanager
+def only_one(case: Case):
+    """Two evaluations of a case would overwrite each other. The lock goes away with the process."""
+    _lock_file(case).parent.mkdir(parents=True, exist_ok=True)
+    with _lock_file(case).open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise PaperError(f"{case.name} is already being evaluated")
+        yield
+
+
+def run_evaluator(case: Case, model: Path, bank: Path, out: Path, workers: int, legacy: bool = False) -> None:
+    """Run every episode of a bank and save episodes.mat in `out`.
+
+    The evaluation stops if its environment doesn't have the noise and filter that paper.yaml says.
+    """
     policy = {"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network]
     device = "cuda" if case.network == "mamba2" else "cpu"
-    common = dict(ics_path=str(bank), model_path=str(case.checkpoint), policy_type=policy, algo=case.algo,
-                  dt=case.task.dt, TOF=case.task.tof, n_workers=workers, n_chunks=max(32, workers),
-                  out_dir=str(out), out_mat="episodes.mat")
+    common = {"ics_path": str(bank), "model_path": str(model), "policy_type": policy, "algo": case.algo, "device": device,
+                  "dt": case.task.dt, "TOF": case.task.tof, "n_workers": workers, "n_chunks": max(32, workers),
+                  "out_dir": str(out), "out_mat": "episodes.mat", "expected": case.environment, "legacy": legacy}
     if case.task.family == "cc":
         from metarl_iccbf.cruise_control.evaluation import eval_parallel as e
-        cfg = e.EvalConfig(**common, device=device)
+        cfg = e.EvalConfig(**common)
     elif case.task.family == "docking":
         from metarl_iccbf.docking.evaluation import eval_parallel as e
-        cfg = e.EvalConfig(**common, adversarial=case.task.adversarial)  # always uses the GPU
+        cfg = e.EvalConfig(**common, adversarial=case.task.adversarial, use_filter=case.filter)
     else:
         from metarl_iccbf.inspection.evaluation import eval_parallel as e
-        cfg = e.EvalConfig(**common, device=device, enable_param_randomisation=True, enableNoise=case.noise,
-                         adversarial=case.task.adversarial)
-    # The evaluator restarts crashed workers forever, so check first that one can start.
-    test = mp.get_context("spawn").Process(target=e._init_worker, args=(None, cfg))
-    test.start()
-    test.join()
-    if test.exitcode:
-        raise PaperError(f"{case.name}: the evaluation can't start, see the error above")
+        cfg = e.EvalConfig(**common, enable_param_randomisation=True, enableNoise=case.noise,
+                           adversarial=case.task.adversarial, use_filter=case.filter)
     e.evaluate_parallel(cfg)
 
 
-def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = None, force: bool = False,
-             quick_model: bool = False) -> dict:
+def evaluate(paper: Paper, case: Case, *args, **kwargs) -> dict:
+    with only_one(case):
+        return _evaluate(paper, case, *args, **kwargs)
+
+
+def _evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = None, force: bool = False,
+              quick_model: bool = False) -> dict:
     """Evaluate a case and save episodes.mat and summary.json.
 
     `episodes` runs only the first N episodes. That goes in a separate folder the report never reads.
@@ -93,7 +130,7 @@ def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = 
     if not quick_model:
         require_match(case)
     out = ROOT / "outputs" / "paper_quick" / f"{case.name}_eval" if episodes else case.result_dir
-    if not episodes and (out / "summary.json").exists() and not force:
+    if not episodes and is_evaluated(case) and not force:
         raise PaperError(f"{case.name} is already evaluated. Use --force to replace the result.")
 
     config, progress = read_checkpoint(case.checkpoint)
@@ -112,9 +149,11 @@ def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = 
         full = paper.episodes_per_bank
         np.savez(bank_path, **{k: v[:episodes] if v.shape[:1] == (full,) else v for k, v in bank.items()})
 
-    commit, changed = git("rev-parse", "HEAD"), bool(uncommitted())
+    # `auto` evaluates with a frozen copy of the code, and says which commit that is.
+    frozen = os.environ.get("METARL_COMMIT")
+    commit, changed = (frozen, False) if frozen else (git("rev-parse", "HEAD"), bool(uncommitted()))
     print(f"{case.name}: evaluating {episodes or paper.episodes_per_bank} episodes", flush=True)
-    run_evaluator(case, bank_path, work, workers)
+    run_evaluator(case, case.checkpoint, bank_path, work, workers)
     shutil.rmtree(work / "_chunks_tmp", ignore_errors=True)
     summary = dict(case=case.name, **summarize(case.task, work / "episodes.mat"),
                    noise=case.noise, filter=case.filter,
@@ -131,6 +170,10 @@ def evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = 
     print(one_line(summary))
     print(f"  saved in {out.relative_to(ROOT)}")
     return summary
+
+
+def result_of(case: Case) -> str:
+    return one_line(json.loads((case.result_dir / "summary.json").read_text()))
 
 
 def one_line(s: dict) -> str:

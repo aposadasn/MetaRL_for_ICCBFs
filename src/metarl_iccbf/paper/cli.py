@@ -6,13 +6,10 @@ import argparse
 import os
 import sys
 
-from metarl_iccbf.paper import auto
+from metarl_iccbf.paper import auto, checks
 from metarl_iccbf.paper import train as training
 from metarl_iccbf.paper.cases import ROOT, Case, Paper, PaperError, git, uncommitted
-
-
-def is_evaluated(case: Case) -> bool:
-    return (case.result_dir / "summary.json").exists()
+from metarl_iccbf.paper.evaluate import is_evaluated
 
 
 def use_licence() -> None:
@@ -45,6 +42,8 @@ def status(paper: Paper) -> None:
         if now in ("training", "stopped early"):
             now += f" {training.progress(c):.0%}"
         print(f"  {c.name:31}{now:20}{'evaluated' if is_evaluated(c) else 'not evaluated':15}{c.waiting_for and 'needs ' + c.waiting_for or c.note or ''}".rstrip())
+        if done := checks.history(c):
+            print(f"      last quick check: {checks.describe(done[-1])}")
     auto.warn(mismatched)
 
 
@@ -116,6 +115,8 @@ def main() -> None:
     e.add_argument("--episodes", type=int, help="quick test on the first N episodes; never used in the report")
     e.add_argument("--quick-model", action="store_true", help="with --episodes: use the model from `train --quick`")
     e.add_argument("--force", action="store_true", help="replace an existing result")
+    c = sub.add_parser("check", help="quick evaluation of a model that is still training; `auto` does this by itself")
+    c.add_argument("case")
     q = sub.add_parser("queue", help="train and evaluate several models in order")
     q.add_argument("case", nargs="+")
     d = sub.add_parser("todo", help="which models need retraining, why, and what would happen next")
@@ -132,11 +133,11 @@ def main() -> None:
     k.add_argument("case")
     r = sub.add_parser("report", help="build the paper's tables and figures")
     r.add_argument("--no-figures", action="store_true")
-    for x in (t, e, q):
+    for x in (t, e, c, q):
         x.add_argument("--gpu", help="which GPU to use, e.g. 4")
     for x in (t, q, a):
         x.add_argument("--no-wandb", action="store_true", help="don't log to Weights & Biases")
-    for x in (e, q):
+    for x in (e, c, q):
         x.add_argument("--workers", type=int, default=8, help="parallel evaluation processes (default 8)")
     args = p.parse_args()
 
@@ -167,6 +168,12 @@ def main() -> None:
                 training.train(case, args.gpu, wandb=not args.no_wandb, restart=args.restart, commit=args.commit)
         elif args.command == "auto":
             auto.run(paper, args)
+        elif args.command == "check":
+            case = paper[args.case]
+            checks.check(case, args.workers)
+            print(f"{case.name}, {checks.EPISODES} episodes")
+            for c in checks.history(case):
+                print(f"  {checks.describe(c)}")
         elif args.command == "queue":
             queue(paper, [paper[c] for c in args.case], args)
         else:

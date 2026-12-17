@@ -41,6 +41,7 @@ from metarl_iccbf.recurrent_cleanrl.configs import (
 )
 from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO
 from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
+from metarl_iccbf.recurrent_cleanrl.seeding import Seeded
 
 # ---------------------------------------------------------------------
 # Utilities
@@ -67,7 +68,7 @@ def _make_env(rank: int, dt: float, deterministic: bool, seed: int, env_cls, **e
     def _init():
         env = env_cls(dt=dt, deterministic=deterministic, **env_kwargs)
         env.action_space.seed(seed + rank)
-        return Monitor(env)
+        return Monitor(Seeded(env))
     return _init
 
 

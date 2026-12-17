@@ -39,26 +39,37 @@ def test_every_new_model_is_listed(paper):
 @pytest.fixture
 def world(monkeypatch, paper, tmp_path):
     """Fake trainings: a case is in the state this dict says, and `start` is only recorded."""
-    w = SimpleNamespace(state={}, progress={}, idle=["4", "5"], load=0.0, started=[], alerts=[], sent=True, clock=1e6)
+    w = SimpleNamespace(state={}, progress={}, idle=["4", "5"], load=0.0, started=[], alerts=[], sent=True, clock=1e6, evaluated=set())
     monkeypatch.setattr(train, "state", lambda c: w.state.get(c.name, "trained" if c.original else "not trained"))
     monkeypatch.setattr(train, "progress", lambda c: w.progress.get(c.name, 0.0))
-    monkeypatch.setattr(auto, "next_step", lambda c: {"not trained": "start", "stopped early": "continue",
-                                                      "trained": "done", "training": "running"}[train.state(c)])
+    monkeypatch.setattr(auto, "is_evaluated", lambda c: c.original or c.name in w.evaluated)
+    monkeypatch.setattr(auto, "next_step", lambda c: {"not trained": "start", "stopped early": "continue", "training": "running",
+                                                      "trained": "done" if auto.is_evaluated(c) else "evaluate"}[train.state(c)])
+    monkeypatch.setattr(train, "copy_code", lambda commit, folder: folder.mkdir())
+    monkeypatch.setattr(auto, "result_of", lambda c: "fuel 5, safe 97%")
+    monkeypatch.setattr(auto, "gpu_of", lambda c: "4")
     monkeypatch.setattr(auto, "idle_gpus", lambda allowed: w.idle)
     monkeypatch.setattr(auto, "gpus_in_use", lambda cases: set())
     monkeypatch.setattr(auto, "ROOT", tmp_path)
     monkeypatch.setattr(auto.os, "getloadavg", lambda: (w.load, 0, 0))
     monkeypatch.setattr(auto.time, "monotonic", lambda: w.clock)
 
-    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text: w.alerts.append(title) or w.sent)
+    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text, level: w.alerts.append(title) or w.sent)
 
     class Process:
         def __init__(self, command, **_):
             self.code = None
-            w.started.append((command[2], command[command.index("--gpu") + 1], self, command))
-            w.state[command[2]] = "training"
+            if "--gpu" in command:  # a training
+                w.started.append((command[2], command[command.index("--gpu") + 1], self, command))
+                w.state[command[2]] = "training"
+            else:                   # an evaluation or a quick check
+                w.started.append((command[command.index("metarl_iccbf.paper") + 2], None, self, command))
 
         def poll(self):
+            return self.code
+
+        @property
+        def returncode(self):
             return self.code
     monkeypatch.setattr(auto.subprocess, "Popen", Process)
     w.auto = auto.Auto(paper, SimpleNamespace(optional=False, gpus=None, jobs=2, max_load=32, no_wandb=False))
@@ -160,7 +171,7 @@ def test_alert_when_auto_itself_crashes(paper, monkeypatch, tmp_path):
     monkeypatch.setattr(auto, "ROOT", tmp_path)
     monkeypatch.setattr(auto, "uncommitted", lambda: False)
     monkeypatch.setattr(auto, "git", lambda *_: "abc")
-    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text: sent.append((title, text)) or True)
+    monkeypatch.setattr(auto.alerts, "send", lambda project, title, text, level: sent.append((title, text)) or True)
 
     def broken(self):
         raise PaperError("nvidia-smi failed")

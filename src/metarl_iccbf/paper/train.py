@@ -262,6 +262,15 @@ def run_training(case: Case, folder: Path, env: dict, wandb: bool) -> None:
     print(f"{case.name}: trained")
 
 
+def copy_code(commit: str, folder: Path) -> None:
+    """Put src/ and configs/ as they were at a commit in a new folder."""
+    folder.mkdir()
+    archive = subprocess.Popen(["git", "-C", str(ROOT), "archive", commit, "src", "configs"], stdout=subprocess.PIPE)
+    unpacked = subprocess.run(["tar", "-x", "-C", str(folder)], check=False, stdin=archive.stdout)
+    if archive.wait() or unpacked.returncode:
+        raise PaperError(f"couldn't copy the code into {folder}")
+
+
 def train(case: Case, gpu: str | None = None, wandb: bool = True, restart: bool = False,
           commit: str | None = None) -> None:
     check_ready(case)
@@ -286,11 +295,7 @@ def train(case: Case, gpu: str | None = None, wandb: bool = True, restart: bool 
     folder.mkdir(parents=True)
 
     code, log = folder / "code", folder / "train.log"
-    code.mkdir()
-    archive = subprocess.Popen(["git", "-C", str(ROOT), "archive", commit, "src", "configs"], stdout=subprocess.PIPE)
-    unpacked = subprocess.run(["tar", "-x", "-C", str(code)], check=False, stdin=archive.stdout)
-    if archive.wait() or unpacked.returncode:
-        raise PaperError("couldn't copy the code into the run folder")
+    copy_code(commit, code)
 
     env = environment(gpu, code)
     (folder / "run.json").write_text(json.dumps({

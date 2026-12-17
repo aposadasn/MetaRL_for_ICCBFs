@@ -18,7 +18,7 @@ tasks:
   cc:
     title: Cruise control
     dt: 0.1
-    tof: 40.0          # evaluation length; training episodes are 20 s
+    tof: 40.0          # only sizes the arrays: episodes end after 20 s, in training and evaluation
     bank: outputs/data/cruise_control/cruise_control_episode_bank.npz
     runs: outputs/cruise_control
     fuel_unit: N s

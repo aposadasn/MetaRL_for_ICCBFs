@@ -1,14 +1,13 @@
 import glob
-import multiprocessing as mp
 import os
-import queue as pyqueue
 import sys
 import time
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.io import savemat
-from tqdm import tqdm
+
+from metarl_iccbf.parallel_eval import check_env, run_chunks
 
 # --- Avoid oversubscription when running multiple processes ---
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -72,6 +71,7 @@ def _init_worker(progress_q, cfg):
         _allow_numpy2_models()
         _MODEL = PPO.load(cfg.model_path, device=cfg.device)
     _ENV = EnvCls(dt=cfg.dt, deterministic=True)
+    check_env(_ENV, cfg.expected)
 
 
 @dataclass
@@ -84,6 +84,8 @@ class EvalConfig:
     env_type: str = "iccbf"
     algo: str = "ppo"  # "ppo" or "sac"
     device: str = "cuda"  # "cuda" or "cpu"
+    expected: dict | None = None  # values the environment must have, from configs/paper.yaml
+    legacy: bool = False          # as the paper's first draft was evaluated, with nominal parameters in every episode
 
     n_workers: int = 8
     n_chunks: int = 32
@@ -96,12 +98,40 @@ class EvalConfig:
     out_mat: str = "NoiseMetaICCBFMargin_NN_fixedICs_parallel.mat"
 
 
-def _evaluate_chunk(args: tuple[np.ndarray, np.ndarray, str]) -> str:
+def _load_episode_bank(path: str) -> dict:
+    """Starting states, and per-episode parameters and seeds if the file has them (.npz)."""
+    if not path.endswith(".npz"):
+        return {"ics": np.load(path)}
+    with np.load(path, allow_pickle=True) as d:
+        bank = {"ics": d["ics"] if "ics" in d.files else d["init_states"]}
+        if "meta_params" in d.files:
+            names = [str(x) for x in d["meta_param_names"]]
+            if names != ["m", "v0", "vmax", "umax"]:
+                raise ValueError(f"unexpected parameters in {path}: {names}")
+            bank.update(params=d["meta_params"], seeds=d["seed_vec"])
+    return bank
+
+
+def _set_episode(env, bank: dict, i: int, legacy: bool = False):
+    """Force episode i into the env (state + parameters), as the env's reset() would.
+
+    legacy: nominal parameters instead of the episode's own, and noise that isn't repeatable.
+    """
+    env.x0 = np.array(bank["ics"][i], dtype=float)
+    if legacy or "params" not in bank:
+        return
+    from metarl_iccbf.cruise_control.barriers import ICCBF
+    env.m, env.v0, env.vmax, env.ulim = (float(x) for x in bank["params"][i])
+    env.ICCBFs = ICCBF(env.f0, env.f1, env.f2, env.m, env.g0, env.vmax, env.v0)
+    env._rng = np.random.default_rng(int(bank["seeds"][i]))  # sensor and thrust noise
+
+
+def _evaluate_chunk(args: tuple[np.ndarray, dict, str]) -> str:
     """
     Evaluate a chunk of indices, save chunk arrays to disk, return the filename.
     We do NOT return big arrays over IPC.
     """
-    idxs, ics, chunk_path = args
+    idxs, bank, chunk_path = args
     cfg = _CFG
     env = _ENV
     model = _MODEL
@@ -123,12 +153,11 @@ def _evaluate_chunk(args: tuple[np.ndarray, np.ndarray, str]) -> str:
     batch = max(1, int(cfg.progress_update_every))
 
     for j, global_i in enumerate(idxs):
-        d0, v0 = ics[int(global_i), :]
         ep_seed = int(cfg.base_seed + int(global_i))
 
         obs, _ = env.reset(seed=ep_seed, postProcess=False)
 
-        env.x0 = np.array([d0, v0], dtype=float)
+        _set_episode(env, bank, int(global_i), cfg.legacy)
         obs = env.scaleObservation(env.x0)
 
         t = 0.0
@@ -190,12 +219,8 @@ def _evaluate_chunk(args: tuple[np.ndarray, np.ndarray, str]) -> str:
 def evaluate_parallel(cfg: EvalConfig):
     os.makedirs(cfg.out_dir, exist_ok=True)
 
-    # Load ICs robustly: allow .npy or .npz with 'ics'
-    if cfg.ics_path.endswith(".npz"):
-        D = np.load(cfg.ics_path, allow_pickle=True)
-        ics = D["ics"] if "ics" in D.files else D[D.files[0]]
-    else:
-        ics = np.load(cfg.ics_path)
+    bank = _load_episode_bank(cfg.ics_path)
+    ics = bank["ics"]
 
     if not (ics.ndim == 2 and ics.shape[1] == 2):
         raise ValueError(f"IC file must be shape (N,2). Got {ics.shape}")
@@ -224,34 +249,9 @@ def evaluate_parallel(cfg: EvalConfig):
         if c.size == 0:
             continue
         chunk_path = os.path.join(chunk_dir, f"chunk_{k:04d}.npz")
-        work_items.append((c, ics, chunk_path))
+        work_items.append((c, bank, chunk_path))
 
-    ctx = mp.get_context("spawn")
-    progress_q = ctx.Queue()
-
-    with ctx.Pool(
-        processes=cfg.n_workers,
-        initializer=_init_worker,
-        initargs=(progress_q, cfg),
-    ) as pool:
-
-        async_results = [pool.apply_async(_evaluate_chunk, (item,)) for item in work_items]
-
-        pbar = tqdm(total=N, desc="NN eval episodes", unit="ep")
-        try:
-            while True:
-                try:
-                    inc = progress_q.get(timeout=0.2)
-                    pbar.update(int(inc))
-                except pyqueue.Empty:
-                    pass
-
-                if all(r.ready() for r in async_results):
-                    break
-
-            chunk_files = [r.get() for r in async_results]
-        finally:
-            pbar.close()
+    chunk_files = run_chunks(_evaluate_chunk, work_items, _init_worker, cfg, cfg.n_workers, N, "Cruise control eval episodes")
 
     uOpts = np.zeros((N, lenvec, 1), dtype=np.float64)
     states = np.zeros((N, lenvec, 2), dtype=np.float64)
@@ -291,6 +291,7 @@ def evaluate_parallel(cfg: EvalConfig):
         "tvec_full": tvec_full,
         "steps_taken": steps_taken,
         "ics": ics,
+        **({"meta_params": bank["params"]} if "params" in bank and not cfg.legacy else {}),
         "model_path": np.array([cfg.model_path], dtype=object),
     }, do_compression=True)
     print("Saved:", out_path)

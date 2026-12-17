@@ -58,6 +58,7 @@ from metarl_iccbf.recurrent_cleanrl.configs import (
     inspection_lstm_sac_config,
     inspection_sac_config,
 )
+from metarl_iccbf.recurrent_cleanrl.seeding import Seeded
 
 try:
     from wandb.integration.sb3 import WandbCallback
@@ -146,9 +147,9 @@ def _make_env(
                         self.rewards = []
                         self.lengths = 0
                     return obs, rew, term, trunc, info
-            return MORLMonitor(env)
+            return MORLMonitor(Seeded(env))
         else:
-            return Monitor(env)
+            return Monitor(Seeded(env))
     return _init
 
 

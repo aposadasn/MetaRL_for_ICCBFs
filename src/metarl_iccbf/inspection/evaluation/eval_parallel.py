@@ -22,16 +22,15 @@ Usage::
 from __future__ import annotations
 
 import glob
-import multiprocessing as mp
 import os
-import queue as pyqueue
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 from scipy.io import savemat
-from tqdm import tqdm
+
+from metarl_iccbf.parallel_eval import check_env, run_chunks
 
 # Avoid oversubscription
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -74,8 +73,7 @@ class EvalConfig:
     out_mat: str = "InspectionEval_parallel.mat"
 
     # Episode subsetting
-    num_episodes: int | None = None  # None = use all episodes in bank
-    sample_seed: int = 42
+    num_episodes: int | None = None  # only the first N; None = all
 
     # Env flags
     enable_param_randomisation: bool = False
@@ -84,6 +82,9 @@ class EvalConfig:
     dvWeight: float = 10.0
 
     adversarial: bool = False
+    use_filter: bool = True
+    expected: dict | None = None  # values the environment must have, from configs/paper.yaml
+    legacy: bool = False          # as the paper's first draft was evaluated: LSTM memory kept between episodes
 
     merge_only: bool = False  # skip workers, just merge existing chunks
 
@@ -132,45 +133,14 @@ def _load_episode_bank(path: str) -> dict[str, Any]:
     return spec
 
 
-def _set_attr(obj: Any, names, value) -> bool:
-    """Try setting attribute for any of the candidate names."""
-    for n in names:
-        if hasattr(obj, n):
-            try:
-                setattr(obj, n, value)
-                return True
-            except Exception:
-                pass
-    return False
-
-
 def _set_episode(env, spec: dict, i: int):
     """Force episode *i* into the env (state + parameters)."""
-    x0s = spec["x0s"][i].copy().astype(np.float64).reshape(-1)
-
-    # Set the full 7-element state [x,y,z,vx,vy,vz,theta_s] so that
-    # env.state[6] remains accessible for the sun-direction lookup.
-    _set_attr(env, ["state"], x0s[:7] if x0s.shape[0] >= 7 else x0s)
-    _set_attr(env, ["x0", "x", "x_state"], x0s[:6])
-    _set_attr(env, ["theta_s", "thetaS", "theta_s0", "thetaS0"], float(x0s[6]))
-
-    _set_attr(env, ["m", "m_c", "mass", "mc"], float(spec["m"][i]))
-    _set_attr(env, ["R_D", "R_Dp", "R_dep", "Rdeputy", "RD"], float(spec["R_D"][i]))
-    _set_attr(env, ["R_C", "R_ch", "Rchief", "RC"], float(spec["R_C"][i]))
-    _set_attr(env, ["U_MAX", "u_max", "umax", "uMax"], float(spec["U_MAX"][i]))
-    _set_attr(env, ["R_MAX", "r_max", "Rmax"], float(spec["R_MAX"][i]))
-    _set_attr(env, ["r", "r_orbit", "rOrbit"], float(spec["r"][i]))
-    if spec.get("n") is not None:
-        _set_attr(env, ["n", "mean_motion"], float(spec["n"][i]))
-
-    # Rebuild derived modules if env exposes a method
-    for fn in ("_rebuild_models", "_rebuild", "rebuild", "reset_modules"):
-        if hasattr(env, fn):
-            try:
-                getattr(env, fn)()
-                break
-            except Exception:
-                pass
+    env.state = spec["x0s"][i].copy()  # [x,y,z,vx,vy,vz,theta_s]
+    for name in ("m", "R_D", "R_C", "U_MAX", "R_MAX", "r"):
+        setattr(env, name, float(spec[name][i]))
+    if spec["n"] is not None:
+        env.n = float(spec["n"][i])
+    env._rebuild_models()
 
 
 def _init_worker(progress_q, cfg: EvalConfig):
@@ -209,10 +179,12 @@ def _init_worker(progress_q, cfg: EvalConfig):
         dt=cfg.dt,
         enable_param_randomisation=cfg.enable_param_randomisation,
         enableNoise=cfg.enableNoise,
-        enableCBFtunning=cfg.enableCBFtunning,
+        enableCBFtunning=cfg.enableCBFtunning and cfg.use_filter,
         dvWeight=cfg.dvWeight,
         adversarial=cfg.adversarial,
+        use_filter=cfg.use_filter,
     )
+    check_env(_ENV, cfg.expected)
 
 
 def _evaluate_chunk(args):
@@ -244,7 +216,8 @@ def _evaluate_chunk(args):
 
     sac = (cfg.algo == "sac")
     recurrent = (cfg.policy_type == "RNN") and not sac
-    mamba_or_gru = (cfg.policy_type in ("MAMBA", "GRU"))
+    # These keep their memory inside the model, and clear it when episode_start is True.
+    own_memory = cfg.policy_type in (("MAMBA", "GRU") if cfg.legacy else ("MAMBA", "GRU", "LSTM"))
     lstm_states = None
     episode_starts = np.ones((1,), dtype=bool)
 
@@ -276,7 +249,7 @@ def _evaluate_chunk(args):
 
         step = 0
         for step in range(lenvec):
-            if sac or mamba_or_gru:
+            if sac or own_memory:
                 action, _ = model.predict(
                     obs,
                     deterministic=cfg.deterministic_policy,
@@ -316,8 +289,6 @@ def _evaluate_chunk(args):
                 getattr(env, "last_u_safe", np.zeros(3))
             ).astype(np.float64).reshape(3)
             u_safe[j, step, :] = u_arr
-            if step == 0 and j == 0:
-                print(f"✓ u_safe collected: {u_arr}, shape will be {u_safe.shape}")
             uOptmag[j, step] = float(np.linalg.norm(u_arr))
 
             num_inspected[j, step] = float(_info.get("num_inspected", 0))
@@ -345,7 +316,6 @@ def _evaluate_chunk(args):
     if _PROGRESS_Q is not None and rem != 0:
         _PROGRESS_Q.put(rem)
 
-    print(f"Saving chunk with u_safe shape {u_safe.shape}")
     np.savez_compressed(
         chunk_path,
         idxs=idxs,
@@ -385,13 +355,10 @@ def evaluate_parallel(cfg: EvalConfig) -> str:
     print(f"Workers: {cfg.n_workers}, chunks: {cfg.n_chunks}")
 
     if cfg.num_episodes is not None and cfg.num_episodes < N:
-        rng = np.random.default_rng(cfg.sample_seed)
-        all_idxs = rng.choice(N, size=cfg.num_episodes, replace=False)
-        all_idxs.sort()
         N = cfg.num_episodes
-        print(f"Subsampled {N} episodes (seed={cfg.sample_seed})")
-    else:
-        all_idxs = np.arange(N, dtype=np.int64)
+        spec_main = {k: v[:N] if v is not None else None for k, v in spec_main.items()}
+        print(f"Only the first {N} episodes")
+    all_idxs = np.arange(N, dtype=np.int64)
     chunks = np.array_split(all_idxs, max(cfg.n_chunks, cfg.n_workers))
 
     chunk_dir = os.path.join(cfg.out_dir, "_chunks_tmp")
@@ -416,32 +383,7 @@ def evaluate_parallel(cfg: EvalConfig) -> str:
             chunk_path = os.path.join(chunk_dir, f"chunk_{k:04d}.npz")
             work_items.append((c, chunk_path))
 
-        ctx = mp.get_context("spawn")
-        progress_q = ctx.Queue()
-
-        with ctx.Pool(
-            processes=cfg.n_workers,
-            initializer=_init_worker,
-            initargs=(progress_q, cfg),
-        ) as pool:
-            async_results = [
-                pool.apply_async(_evaluate_chunk, (item,))
-                for item in work_items
-            ]
-
-            pbar = tqdm(total=N, desc="Inspection eval episodes", unit="ep")
-            try:
-                while True:
-                    try:
-                        inc = progress_q.get(timeout=0.2)
-                        pbar.update(int(inc))
-                    except pyqueue.Empty:
-                        pass
-                    if all(r.ready() for r in async_results):
-                        break
-                chunk_files = [r.get() for r in async_results]
-            finally:
-                pbar.close()
+        chunk_files = run_chunks(_evaluate_chunk, work_items, _init_worker, cfg, cfg.n_workers, N, "Inspection eval episodes")
 
     # Merge chunks – infer action_dim from the first chunk to stay consistent
     # with whatever the worker actually saved (avoids env mismatch bugs).
@@ -480,7 +422,6 @@ def evaluate_parallel(cfg: EvalConfig) -> str:
         h_sun_all[idxs] = data["h_sun_hist"]
 
     print(f"Completed: {N} episodes")
-    print(f"u_safe_all shape: {u_safe_all.shape}")
     print(f"uTotal mean: {float(np.mean(uTotal_all)):.3f}")
     print(f"uTotal q25/q50/q75: {np.percentile(uTotal_all, [25, 50, 75]).tolist()}")
 

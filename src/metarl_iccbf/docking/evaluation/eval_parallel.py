@@ -5,16 +5,15 @@ Supports all four policy types.
 """
 
 import glob
-import multiprocessing as mp
 import os
-import queue as pyqueue
 import time
 from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
 from scipy.io import savemat
-from tqdm import tqdm
+
+from metarl_iccbf.parallel_eval import check_env, run_chunks
 
 # Avoid oversubscription when running multiple processes
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -46,6 +45,10 @@ class EvalConfig:
     da_vars: int = 2
 
     adversarial: bool = False
+    use_filter: bool = True
+    device: str = "cuda"
+    expected: dict | None = None  # values the environment must have, from configs/paper.yaml
+    legacy: bool = False          # as the paper's first draft was evaluated, see _set_episode
 
     n_workers: int = 8
     n_chunks: int = 32
@@ -129,13 +132,13 @@ def _init_worker(progress_q, cfg: EvalConfig):
     # Load model
     if cfg.algo == "sac":
         from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
-        _MODEL = RecurrentSAC.load(cfg.model_path, device="cuda")
+        _MODEL = RecurrentSAC.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type == "MAMBA":
         from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO
-        _MODEL = Mamba2PPO.load(cfg.model_path, device="cuda")
+        _MODEL = Mamba2PPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type in ("GRU", "LSTM"):
         from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as GRUPPO
-        _MODEL = GRUPPO.load(cfg.model_path, device="cuda")
+        _MODEL = GRUPPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type == "RNN":
         from sb3_contrib import RecurrentPPO
         _MODEL = RecurrentPPO.load(cfg.model_path, device="cpu")
@@ -145,58 +148,40 @@ def _init_worker(progress_q, cfg: EvalConfig):
 
     # Create env once
     from metarl_iccbf.docking.env import RLCBFcontrol
-    _ENV = RLCBFcontrol(dt=cfg.dt, deterministic=True, tof=cfg.TOF, adversarial=cfg.adversarial)
+    _ENV = RLCBFcontrol(dt=cfg.dt, deterministic=True, tof=cfg.TOF, adversarial=cfg.adversarial,
+                        use_filter=cfg.use_filter)
+    check_env(_ENV, cfg.expected)
 
 
-def _set_episode(env, spec: dict, i: int):
-    """Force episode i into the env (state + meta-RL parameters)."""
-    x0 = spec["x0s"][i].copy()
-    env.x0 = x0
-    env.m = float(spec["m"][i])
-    env.rho = float(spec["rho"][i])
-    env.om = float(spec["om"][i])
-    env.umax = float(spec["umax"][i])
-    env.gamma = float(spec["gamma"][i])
+def _set_episode(env, spec: dict, i: int, legacy: bool = False):
+    """Force episode i into the env (state + meta-RL parameters), as the env's reset() would.
 
+    legacy: the observation's angle is scaled with the episode's own spin rate, which training never
+    did; the adversarial target starts from a random spin rate; the noise isn't repeatable.
+    """
+    from metarl_iccbf.docking.barriers import ICCBF
+    from metarl_iccbf.docking.dynamics import dynamicsAndControl
+    from metarl_iccbf.docking.goal_and_qp import DockingCase
+
+    env.x0 = spec["x0s"][i].copy()
+    for name in ("m", "rho", "om", "umax", "gamma"):
+        setattr(env, name, float(spec[name][i]))
     if spec["r"] is not None:
         env.r = float(spec["r"][i])
+    env.n = float(np.sqrt(env.mu / env.r**3))
 
-    try:
-        env.n = float(np.sqrt(env.mu / env.r**3))
-    except Exception:
-        pass
+    env.iccbf = ICCBF(mu=env.mu, r=env.r, gamma=env.gamma, rho=env.rho, m=env.m, om=env.om, umax=env.umax)
+    env.getmargin_docking = env.iccbf.getmargin
+    env.dockingCase = DockingCase(rho=env.rho, gamma=env.gamma)
+    env.validPoints = env.dockingCase.generate_evenly_spread_cone_points_2d()
+    env.dynamics = dynamicsAndControl(mu=env.mu, n=env.n, r=env.r, m=env.m, om=env.om)
 
-    # Rebuild modules as the env reset() would do
-    try:
-        from metarl_iccbf.docking.barriers import ICCBF
-        from metarl_iccbf.docking.dynamics import dynamicsAndControl
-        from metarl_iccbf.docking.goal_and_qp import DockingCase
-    except Exception:
-        ICCBF = None
-        DockingCase = None
-        dynamicsAndControl = None
-
-    if ICCBF is not None:
-        env.iccbf = ICCBF(
-            mu=env.mu, r=env.r, gamma=env.gamma,
-            rho=env.rho, m=env.m, om=env.om, umax=env.umax,
-        )
-        env.getmargin_docking = env.iccbf.getmargin
-
-    if DockingCase is not None:
-        env.dockingCase = DockingCase(rho=env.rho, gamma=env.gamma)
-        env.validPoints = env.dockingCase.generate_evenly_spread_cone_points_2d()
-
-    if dynamicsAndControl is not None:
-        env.dynamics = dynamicsAndControl(
-            mu=env.mu, n=getattr(env, "n", None), r=env.r, m=env.m, om=env.om,
-        )
-
-    if hasattr(env, "obshigh") and env.obshigh is not None and len(env.obshigh) >= 5:
-        try:
-            env.obshigh[4] = 1.2 * env.om * (env.TOF + 0.5)
-        except Exception:
-            pass
+    if legacy:
+        env.obshigh[4] = 1.2 * env.om * (env.TOF + 0.5)
+        return
+    env.om_true = env.om_iccbf = env.om  # the adversarial target starts from this
+    seed = spec["seed_vec"][i] if spec["seed_vec"] is not None else 12345 + i
+    env.np_random = np.random.default_rng(int(seed))  # sensor and thrust noise
 
 
 def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
@@ -225,7 +210,6 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
     dones = np.zeros((K, lenvec), dtype=np.int8)
     docked = np.zeros((K,), dtype=np.int8)
 
-    recurrent = cfg.policy_type in ("RNN", "GRU", "LSTM", "MAMBA")
     lstm_states = None
     episode_starts = np.ones((1,), dtype=bool)
 
@@ -239,7 +223,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
         obs, _ = env.reset(seed=ep_seed, postProcess=False)
 
         # Force specific episode parameters
-        _set_episode(env, spec, global_i)
+        _set_episode(env, spec, global_i, cfg.legacy)
         obs = env.scaleObservation(env.x0)
 
         # Reset recurrent state per episode
@@ -281,7 +265,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
                     pass
 
             u_arr = np.atleast_1d(
-                getattr(env, "control", np.zeros(action_dim))
+                env.control
             ).astype(np.float64)
             uOptmag[j, step] = float(np.linalg.norm(u_arr))
 
@@ -357,36 +341,10 @@ def evaluate_parallel(cfg: EvalConfig):
         chunk_path = os.path.join(chunk_dir, f"chunk_{k:04d}.npz")
         work_items.append((c, chunk_path))
 
-    ctx = mp.get_context("spawn")
-    progress_q = ctx.Queue()
-
-    with ctx.Pool(
-        processes=cfg.n_workers,
-        initializer=_init_worker,
-        initargs=(progress_q, cfg),
-    ) as pool:
-        async_results = [
-            pool.apply_async(_evaluate_chunk, (item,)) for item in work_items
-        ]
-
-        pbar = tqdm(total=N, desc="Docking eval episodes", unit="ep")
-        try:
-            while True:
-                try:
-                    inc = progress_q.get(timeout=0.2)
-                    pbar.update(int(inc))
-                except pyqueue.Empty:
-                    pass
-
-                if all(r.ready() for r in async_results):
-                    break
-
-            chunk_files = [r.get() for r in async_results]
-        finally:
-            pbar.close()
+    chunk_files = run_chunks(_evaluate_chunk, work_items, _init_worker, cfg, cfg.n_workers, N, "Docking eval episodes")
 
     # Allocate full outputs
-    action_dim = 4
+    action_dim = np.load(chunk_files[0])["actions"].shape[-1]  # 4 with the filter, 2 without
     state_dim = 5
 
     actions = np.zeros((N, lenvec, action_dim), dtype=np.float64)

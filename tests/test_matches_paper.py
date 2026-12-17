@@ -34,8 +34,8 @@ def case(paper, tmp_path):
     return c
 
 
-def test_correct_run_is_done_and_not_trained_again(case, monkeypatch):
-    assert train.problems(case) == [] and auto.next_step(case) == "done"
+def test_correct_run_is_not_trained_again(case, monkeypatch):
+    assert train.problems(case) == [] and auto.next_step(case) == "evaluate"
     monkeypatch.setattr(train, "ROOT", case.task.runs)
     for restart in (False, True):
         with pytest.raises(PaperError, match="already trained, and matches"):

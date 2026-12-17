@@ -147,7 +147,8 @@ Every model in the paper is listed in `configs/paper.yaml` with its full setting
 ./run queue CASE CASE ... --gpu 5     # train and evaluate several in order
 ./run report                          # build the tables and figures
 ./run todo                            # which models need retraining, and why
-./run auto                            # find idle GPUs and train them all
+./run auto                            # find idle GPUs, then train and evaluate them all
+./run check CASE --gpu 4              # quick evaluation of a model that is still training
 ```
 
 It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the project folder or in `media/`, or set `MOSEKLM_LICENSE_FILE`. Git ignores the file. The command uses the `iccbf` conda environment; set `PYTHON` to use another one.
@@ -160,7 +161,13 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 
 **If a training stops,** nothing much is lost. PPO saves its full state every 10 minutes and SAC every 30, in `latest_model.zip`. `./run auto` carries on from there by itself, or use `./run train CASE --continue`. `./run stop CASE` stops one on purpose.
 
-**Crash alerts.** While `./run auto` is running, it sends a W&B alert if a training crashes or if it crashes itself. Turn on email or Slack alerts in your W&B user settings, then try it with `./run auto --test-alert`.
+**Repeating a run.** The seed in `configs/paper.yaml` sets everything random in a training: the network, the policy's actions, starting positions, vehicle parameters and noise. LSTM models repeat exactly on the CPU. Mamba2 models come out slightly different each time because of rounding on the GPU, and so does a run that was interrupted and continued. The paper's original models were trained before the simulations were seeded, so they can't be repeated exactly. Evaluations always repeat.
+
+**Checks while training.** While `./run auto` is running, it evaluates each model in training on 200 quick episodes, after 2% of the training and then after every 10%. They are drawn like the paper's 5000 but are other episodes, and no model is ever chosen with them. A check only reads the saved model, so it can't change or stop the training. `./run status` shows the latest one, and `checks.jsonl` in the run folder has them all. You get an alert if a check fails, if a model with the filter is safe in less than 80% of the episodes, or if a model never uses its thrusters.
+
+**Evaluation after training.** When a model is finished, `./run auto` evaluates it on the paper's 5000 episodes before it starts the next one, and sends you the result. It uses the commit that `auto` was started with, so you can keep editing.
+
+**Crash alerts.** While `./run auto` is running, it sends a W&B alert if a training or an evaluation crashes, or if it crashes itself. Turn on email or Slack alerts in your W&B user settings, then try it with `./run auto --test-alert`.
 
 **A finished model is never trained again, and a wrong one is never used.** A run counts as done only if its settings, filter, noise levels and number of training steps are exactly what `configs/paper.yaml` says. Otherwise it's marked `MISMATCH` with the reasons, and nothing continues, evaluates or replaces it until you correct the file or run `./run train CASE --restart`, which sets the old run aside. Before a long run starts, the noise levels are also read from the real training environments and compared.
 
@@ -170,6 +177,7 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 |---|---|
 | Trained models | `outputs/<task>/<run name>/best_model.zip`. New runs are named after their case, for example `outputs/docking/docking_mamba2_unfiltered/`, with the same name in Weights & Biases |
 | How a new model was trained | `settings.yaml`, `run.json` (commit, GPU, dates) and `train.log` in the same folder |
+| Quick checks during training | `checks.jsonl` in the same folder |
 | Evaluation results | `outputs/paper_results/<case>/`: `summary.json` and `episodes.mat` |
 | Tables and figures | `outputs/paper_results/report/` |
 

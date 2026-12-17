@@ -28,6 +28,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, VecEnv
 from torch import nn
 
 from .progress import Progress
+from .seeding import seed_run
 from .replay_buffer import ChunkCollector, SequenceReplayBuffer
 from .sac_agent import GRUSACAgent, LSTMSACAgent, Mamba2SACAgent
 
@@ -161,6 +162,7 @@ class RecurrentSAC:
         act_dim = _act_dim
 
         # ---- Seed ----
+        self.seed = seed
         if seed is not None:
             torch.manual_seed(seed)
             np.random.seed(seed)
@@ -359,6 +361,7 @@ class RecurrentSAC:
         # ---- Continue an interrupted run ----
         progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
         best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
+        seed_run(self.seed, self.num_timesteps, self.env, eval_env)
 
         # ---- Progress bar ----
         pbar = None

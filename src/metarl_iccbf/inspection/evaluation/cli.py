@@ -69,8 +69,6 @@ def main():
     )
     parser.add_argument("--num-episodes", type=int, default=None,
                         help="Randomly sample this many episodes from the bank (default: all)")
-    parser.add_argument("--sample-seed", type=int, default=42,
-                        help="RNG seed for episode subsampling (default: 42)")
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--num-chunks", type=int, default=16)
     parser.add_argument("--merge-only", action="store_true",
@@ -107,7 +105,6 @@ def main():
             TOF=args.tof,
             enableCBFtunning=(args.env_type == "iccbf"),
             num_episodes=args.num_episodes,
-            sample_seed=args.sample_seed,
             dvWeight=args.dv_weight,
             enable_param_randomisation=not args.no_param_randomisation,
             enableNoise=args.enable_noise,

@@ -28,6 +28,7 @@ from torch import nn
 from .agent import GRUActorCritic, LSTMActorCritic, Mamba2ActorCritic
 from .buffer import RolloutBuffer
 from .progress import Progress
+from .seeding import seed_run
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -232,6 +233,7 @@ class RecurrentPPO:
         self.popart_norm = PopArtNormalizer(beta=popart_beta) if popart else None
 
         # ---- Seed ----
+        self.seed = seed
         if seed is not None:
             torch.manual_seed(seed)
             np.random.seed(seed)
@@ -432,6 +434,7 @@ class RecurrentPPO:
         # ---- Continue an interrupted run ----
         progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
         best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
+        seed_run(self.seed, self.num_timesteps, self.env, eval_env)
 
         # ---- Progress bar ----
         pbar = None

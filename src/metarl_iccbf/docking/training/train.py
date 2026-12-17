@@ -36,6 +36,7 @@ from metarl_iccbf.recurrent_cleanrl.configs import (
 )
 from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO, RecurrentPPO
 from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
+from metarl_iccbf.recurrent_cleanrl.seeding import Seeded
 
 _CFG = docking_config()
 _GRU_CFG = docking_gru_config()
@@ -80,7 +81,7 @@ def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
                            tof=100.0 if adversarial else 50.0,
                            adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
         env.action_space.seed(seed + rank)
-        return Monitor(env)
+        return Monitor(Seeded(env))
     return _init
 
 
