@@ -7,7 +7,13 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.io import savemat
 
-from metarl_iccbf.parallel_eval import check_env, run_chunks
+from metarl_iccbf.parallel_eval import (
+    check_env,
+    merge_between,
+    new_between,
+    run_chunks,
+    save_between,
+)
 
 # --- Avoid oversubscription when running multiple processes ---
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -70,7 +76,8 @@ def _init_worker(progress_q, cfg):
     else:
         _allow_numpy2_models()
         _MODEL = PPO.load(cfg.model_path, device=cfg.device)
-    _ENV = EnvCls(dt=cfg.dt, deterministic=True)
+    extra = {"use_margin": cfg.use_margin, "record_intersample": cfg.record_intersample} if cfg.env_type == "iccbf" else {}
+    _ENV = EnvCls(dt=cfg.dt, deterministic=True, **extra)
     check_env(_ENV, cfg.expected)
 
 
@@ -86,6 +93,8 @@ class EvalConfig:
     device: str = "cuda"  # "cuda" or "cpu"
     expected: dict | None = None  # values the environment must have, from configs/paper.yaml
     legacy: bool = False          # as the paper's first draft was evaluated, with nominal parameters in every episode
+    use_margin: bool = True
+    record_intersample: bool = False  # also save what happens between the control updates (h_between, margins, left_box)
 
     n_workers: int = 8
     n_chunks: int = 32
@@ -148,6 +157,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, dict, str]) -> str:
     Vs = np.zeros((K, lenvec, 1), dtype=np.float64)
     comptimes = np.zeros((K, lenvec), dtype=np.float64)
     steps_taken = np.zeros((K,), dtype=np.int32)
+    between = new_between(cfg, K, lenvec, 1)
 
     local_done = 0
     batch = max(1, int(cfg.progress_update_every))
@@ -173,6 +183,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, dict, str]) -> str:
             t0 = time.perf_counter()
             obs, reward_temp, done, _, _ = env.step(action)
             comptimes[j, step - 1] = time.perf_counter() - t0
+            save_between(between, env, j, step - 1)
 
             states[j, step - 1, :] = env.x0
             actionStore[j, step - 1, :] = action
@@ -203,6 +214,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, dict, str]) -> str:
     np.savez_compressed(
         chunk_path,
         idxs=idxs,
+        **between,
         uOpts=uOpts,
         states=states,
         uOptmag=uOptmag,
@@ -281,6 +293,7 @@ def evaluate_parallel(cfg: EvalConfig):
 
     out_path = os.path.join(cfg.out_dir, cfg.out_mat)
     savemat(out_path, {
+        **merge_between(chunk_files, N),
         "uOpts": uOpts,
         "states": states,
         "hs": hs,

@@ -11,6 +11,10 @@ from metarl_iccbf.inspection.barriers import ICCBF
 from metarl_iccbf.inspection.dynamics import dynamicsAndControl
 from metarl_iccbf.inspection.margin import ICCBFInspectionDA
 from metarl_iccbf.inspection.observation import ObservationModel
+from metarl_iccbf.intersample import FRACTIONS, Between, left_box
+
+# m and m/s: how far the margin assumes the state moves in one period
+MARGIN_BOX = np.array([2.0, 2.0, 2.0, 0.05, 0.05, 0.05], dtype=float)
 
 
 class InspectionEnv(gym.Env):
@@ -31,11 +35,28 @@ class InspectionEnv(gym.Env):
         morl_objective_set: str = "fuel",
         fixed_ic: "np.ndarray | None" = None,
         use_filter: bool = True,
+        use_margin: bool = True,
+        record_intersample: bool = False,
+        fast_margin: bool = False,
     ):
-        """use_filter=False: the policy's thrust is used as it is, with no ICCBF terms, margin or QP."""
+        """use_filter=False: the policy's thrust is used as it is, with no ICCBF terms, margin or QP.
+        use_margin=False: the inter-sample margin is zero and nothing else changes.
+        record_intersample=True: self.between describes each sampling period, see intersample.py.
+        fast_margin=True: the same margins, compiled (fast_margin.py); they agree to about 14 digits.
+        """
         if enableCBFtunning and not use_filter:
             raise ValueError("there are no filter gains to tune when use_filter is False")
         self.use_filter = bool(use_filter)
+        self.use_margin = bool(use_margin)
+        self.fast_margin = bool(fast_margin)
+        if self.fast_margin:
+            from metarl_iccbf.fast_margin import FastInspectionMargin
+            self._margin_class = FastInspectionMargin
+        else:
+            self._margin_class = ICCBFInspectionDA
+        self.record_intersample = bool(record_intersample)
+        self.between = None
+        self.last_margins = np.zeros(3)
         if morl_objective_set not in ("fuel", "time"):
             raise ValueError(
                 f"morl_objective_set must be 'fuel' or 'time', got {morl_objective_set!r}"
@@ -211,7 +232,7 @@ class InspectionEnv(gym.Env):
     def _rebuild_models(self):
         KOZ = float(self.R_C + self.R_D)
 
-        self.iccbf_da = ICCBFInspectionDA(
+        self.iccbf_da = self._margin_class(
             mu=self.mu,
             n=self.n,
             m=self.m,
@@ -677,34 +698,46 @@ class InspectionEnv(gym.Env):
         }
         return obs, info
 
+    def barriers(self, state):
+        """Keep-out (m), keep-in (m) and Sun (degrees), Eqs. h_koz to h_sun of the paper. Negative is a violation."""
+        pos = np.asarray(state[:3], dtype=float)
+        r = float(np.linalg.norm(pos))
+        sun = np.asarray(self.obs_model.sun_direction(state[6]), dtype=float)
+        to_sun = np.arccos(np.clip(np.dot(-pos / r, sun / np.linalg.norm(sun)), -1.0, 1.0))
+        return np.array([r - (self.R_C + self.R_D), self.R_MAX - r, np.rad2deg(to_sun - self.alpha_fov / 2.0)])
+
     # ================================================================
     # Control utilities
     def getControl(self, *, hslack1, hslack2, hslack3, a1, a2, b1, b2, c1, c2, u_rl):
         # f_x, g_x = self.dynamics.getfxgx(self.state[:6])
 
         # margin settings (keep as you had it)
-        half_width6 = np.array([2.0, 2.0, 2.0, 0.05, 0.05, 0.05], dtype=float)
+        half_width6 = MARGIN_BOX
         x6 = np.asarray(self.state[:6], dtype=float)
         T = float(self.DT)
 
         # -------------------------
         # 1) Margins from DA (keep)
         # -------------------------
-        nu1, _ = self.iccbf_da.getmargin_koz(
-            x6, k1=a1, k2=a2, hslack=hslack1, tstep=T, half_width6=half_width6
-        )
-        nu2, _ = self.iccbf_da.getmargin_kiz(
-            x6, k1=b1, k2=b2, hslack=hslack2, tstep=T, half_width6=half_width6
-        )
+        nu1 = nu2 = nu3 = 0.0
+        if self.use_margin:
+            nu1, _ = self.iccbf_da.getmargin_koz(
+                x6, k1=a1, k2=a2, hslack=hslack1, tstep=T, half_width6=half_width6
+            )
+            nu2, _ = self.iccbf_da.getmargin_kiz(
+                x6, k1=b1, k2=b2, hslack=hslack2, tstep=T, half_width6=half_width6
+            )
 
         rsun = self.obs_model.sun_direction(self.state[6])
         rsun = np.asarray(rsun, dtype=float)
         rsn = float(np.linalg.norm(rsun))
         rsun_unit = rsun / rsn
 
-        nu3, _ = self.iccbf_da.getmargin_sun(
-            x6, k1=c1, k2=c2, hslack=hslack3, tstep=T, half_width6=half_width6, rsun_unit=rsun_unit
-        )
+        if self.use_margin:
+            nu3, _ = self.iccbf_da.getmargin_sun(
+                x6, k1=c1, k2=c2, hslack=hslack3, tstep=T, half_width6=half_width6, rsun_unit=rsun_unit
+            )
+        self.last_margins = np.array([nu1, nu2, nu3], dtype=float)
 
         # -------------------------
         # 2) SymPy coefficients (b2-level) with DA-consistent u_inf branching
@@ -823,7 +856,12 @@ class InspectionEnv(gym.Env):
         self.last_u_safe = u_exec.copy()
 
         # 5) Propagate
+        before = self.state
         self.state = self.dynamics.propwithCW(self.state, u_exec, self.DT)
+        if self.record_intersample:
+            path = np.column_stack([*(self.dynamics.propwithCW(before, u_exec, f * self.DT) for f in FRACTIONS), self.state])
+            self.between = Between(h=np.min([self.barriers(x) for x in path.T], axis=0), margin=self.last_margins,
+                                   left_box=left_box(before[:6], path[:6], MARGIN_BOX))
 
         # 5b) Passive adversarial chief: velocity impulse away from deputy
         if self.adversarial and self.dv_remaining > 1e-9:

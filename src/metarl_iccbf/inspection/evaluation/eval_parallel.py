@@ -30,7 +30,13 @@ from typing import Any, Literal
 import numpy as np
 from scipy.io import savemat
 
-from metarl_iccbf.parallel_eval import check_env, run_chunks
+from metarl_iccbf.parallel_eval import (
+    check_env,
+    merge_between,
+    new_between,
+    run_chunks,
+    save_between,
+)
 
 # Avoid oversubscription
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -85,6 +91,8 @@ class EvalConfig:
     use_filter: bool = True
     expected: dict | None = None  # values the environment must have, from configs/paper.yaml
     legacy: bool = False          # as the paper's first draft was evaluated: LSTM memory kept between episodes
+    use_margin: bool = True
+    record_intersample: bool = False  # also save what happens between the control updates (h_between, margins, left_box)
 
     merge_only: bool = False  # skip workers, just merge existing chunks
 
@@ -183,6 +191,8 @@ def _init_worker(progress_q, cfg: EvalConfig):
         dvWeight=cfg.dvWeight,
         adversarial=cfg.adversarial,
         use_filter=cfg.use_filter,
+        use_margin=cfg.use_margin,
+        record_intersample=cfg.record_intersample,
     )
     check_env(_ENV, cfg.expected)
 
@@ -210,6 +220,7 @@ def _evaluate_chunk(args):
     comptimes = np.zeros((K, lenvec), dtype=np.float64)
     rewards = np.zeros((K, lenvec), dtype=np.float64)
     steps_taken = np.zeros((K,), dtype=np.int32)
+    between = new_between(cfg, K, lenvec, 3)
     dones = np.zeros((K, lenvec), dtype=np.int8)
     num_inspected = np.zeros((K, lenvec), dtype=np.float64)
     h_sun_hist = np.zeros((K, lenvec), dtype=np.float64)
@@ -270,6 +281,7 @@ def _evaluate_chunk(args):
             t0 = time.perf_counter()
             obs, reward_temp, terminated, truncated, _info = env.step(action)
             comptimes[j, step] = time.perf_counter() - t0
+            save_between(between, env, j, step)
 
             x_store = np.asarray(
                 getattr(env, "state", np.zeros(state_dim)), dtype=np.float64
@@ -319,6 +331,7 @@ def _evaluate_chunk(args):
     np.savez_compressed(
         chunk_path,
         idxs=idxs,
+        **between,
         states=states,
         theta_s_hist=theta_s_hist,
         actions=actions,
@@ -427,6 +440,7 @@ def evaluate_parallel(cfg: EvalConfig) -> str:
 
     out_path = os.path.join(cfg.out_dir, cfg.out_mat)
     savemat(out_path, {
+        **merge_between(chunk_files, N),
         "states": states_all,
         "theta_s_hist": theta_s_all,
         "actions": actions_all,

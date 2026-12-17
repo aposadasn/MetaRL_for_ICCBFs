@@ -66,7 +66,8 @@ class LinearSchedule:
 
 def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
               init_da: bool, da_order: int, da_vars: int,
-              adversarial: bool = False, adv_kwargs: dict | None = None, use_filter: bool = True):
+              adversarial: bool = False, adv_kwargs: dict | None = None, use_filter: bool = True,
+              fast_margin: bool = False):
     """Factory for SubprocVecEnv. Must create a fresh env per subprocess."""
     def _init():
         # DA must be initialized per-process (process-global state)
@@ -79,7 +80,7 @@ def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
         from metarl_iccbf.docking.env import RLCBFcontrol
         env = RLCBFcontrol(dt=dt, deterministic=deterministic,
                            tof=100.0 if adversarial else 50.0,
-                           adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                           adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
         env.action_space.seed(seed + rank)
         return Monitor(Seeded(env))
     return _init
@@ -139,6 +140,8 @@ def train_docking_mamba2(
     adversarial: bool = False,
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
+    fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
     root_log_dir: str = "outputs/docking",
@@ -172,7 +175,7 @@ def train_docking_mamba2(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -185,7 +188,7 @@ def train_docking_mamba2(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -197,7 +200,7 @@ def train_docking_mamba2(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -257,37 +260,37 @@ def train_docking_mamba2(
     if wandb_project is not None:
         import wandb
 
-        wandb_kwargs = dict(
-            project=wandb_project,
-            name=training_name,
-            config=dict(
-                dt=dt,
-                seed=seed,
-                layers=layers,
-                nodes=nodes,
-                mamba_d_model=mamba_d_model,
-                mamba_d_state=mamba_d_state,
-                mamba_d_conv=mamba_d_conv,
-                mamba_expand=mamba_expand,
-                mamba_headdim=mamba_headdim,
-                total_episodes=total_episodes,
-                learning_rate=learning_rate,
-                lr_type=lr_type,
-                gamma=gamma,
-                gae_lambda=gae_lambda,
-                clip_range=clip_range,
-                ent_coef=ent_coef,
-                target_kl=target_kl,
-                n_epochs=n_epochs,
-                batch_size=batch_size,
-                n_steps=n_steps,
-                burn_in=burn_in,
-                num_env=num_env,
-                adversarial=adversarial,
-                use_filter=use_filter,
-            ),
-            sync_tensorboard=True,
-        )
+        wandb_kwargs = {
+            "project": wandb_project,
+            "name": training_name,
+            "config": {
+                "dt": dt,
+                "seed": seed,
+                "layers": layers,
+                "nodes": nodes,
+                "mamba_d_model": mamba_d_model,
+                "mamba_d_state": mamba_d_state,
+                "mamba_d_conv": mamba_d_conv,
+                "mamba_expand": mamba_expand,
+                "mamba_headdim": mamba_headdim,
+                "total_episodes": total_episodes,
+                "learning_rate": learning_rate,
+                "lr_type": lr_type,
+                "gamma": gamma,
+                "gae_lambda": gae_lambda,
+                "clip_range": clip_range,
+                "ent_coef": ent_coef,
+                "target_kl": target_kl,
+                "n_epochs": n_epochs,
+                "batch_size": batch_size,
+                "n_steps": n_steps,
+                "burn_in": burn_in,
+                "num_env": num_env,
+                "adversarial": adversarial,
+                "use_filter": use_filter,
+            },
+            "sync_tensorboard": True,
+        }
         if wandb_resume_id is not None:
             wandb_kwargs["id"] = wandb_resume_id
             wandb_kwargs["resume"] = "must"
@@ -299,6 +302,7 @@ def train_docking_mamba2(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=n_steps,
         n_eval_episodes=10,
@@ -369,6 +373,8 @@ def train_docking_gru(
     adversarial: bool = False,
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
+    fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
     root_log_dir: str = "outputs/docking",
@@ -402,7 +408,7 @@ def train_docking_gru(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -415,7 +421,7 @@ def train_docking_gru(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -427,7 +433,7 @@ def train_docking_gru(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -483,34 +489,34 @@ def train_docking_gru(
     if wandb_project is not None:
         import wandb
 
-        wandb_kwargs = dict(
-            project=wandb_project,
-            name=training_name,
-            config=dict(
-                model_type="gru",
-                dt=dt,
-                seed=seed,
-                layers=layers,
-                nodes=nodes,
-                hidden_size=hidden_size,
-                total_episodes=total_episodes,
-                learning_rate=learning_rate,
-                lr_type=lr_type,
-                gamma=gamma,
-                gae_lambda=gae_lambda,
-                clip_range=clip_range,
-                ent_coef=ent_coef,
-                target_kl=target_kl,
-                n_epochs=n_epochs,
-                batch_size=batch_size,
-                n_steps=n_steps,
-                burn_in=burn_in,
-                num_env=num_env,
-                adversarial=adversarial,
-                use_filter=use_filter,
-            ),
-            sync_tensorboard=True,
-        )
+        wandb_kwargs = {
+            "project": wandb_project,
+            "name": training_name,
+            "config": {
+                "model_type": "gru",
+                "dt": dt,
+                "seed": seed,
+                "layers": layers,
+                "nodes": nodes,
+                "hidden_size": hidden_size,
+                "total_episodes": total_episodes,
+                "learning_rate": learning_rate,
+                "lr_type": lr_type,
+                "gamma": gamma,
+                "gae_lambda": gae_lambda,
+                "clip_range": clip_range,
+                "ent_coef": ent_coef,
+                "target_kl": target_kl,
+                "n_epochs": n_epochs,
+                "batch_size": batch_size,
+                "n_steps": n_steps,
+                "burn_in": burn_in,
+                "num_env": num_env,
+                "adversarial": adversarial,
+                "use_filter": use_filter,
+            },
+            "sync_tensorboard": True,
+        }
         if wandb_resume_id is not None:
             wandb_kwargs["id"] = wandb_resume_id
             wandb_kwargs["resume"] = "must"
@@ -522,6 +528,7 @@ def train_docking_gru(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=n_steps,
         n_eval_episodes=10,
@@ -592,6 +599,8 @@ def train_docking_lstm(
     adversarial: bool = False,
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
+    fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
     root_log_dir: str = "outputs/docking",
@@ -625,7 +634,7 @@ def train_docking_lstm(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -638,7 +647,7 @@ def train_docking_lstm(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -650,7 +659,7 @@ def train_docking_lstm(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -745,6 +754,7 @@ def train_docking_lstm(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=n_steps,
         n_eval_episodes=10,
@@ -826,6 +836,8 @@ def train_docking_sac(
     adversarial: bool = False,
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
+    fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
     root_log_dir: str = "outputs/docking",
@@ -902,7 +914,7 @@ def train_docking_sac(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -915,7 +927,7 @@ def train_docking_sac(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # Wrap training env with reward normalisation (eval env left raw for interpretability)
     train_env = VecNormalize(train_env, norm_obs=False, norm_reward=True, clip_reward=10.0)
@@ -930,7 +942,7 @@ def train_docking_sac(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -1046,6 +1058,7 @@ def train_docking_sac(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=_chunk_len * 10,
         n_eval_episodes=10,

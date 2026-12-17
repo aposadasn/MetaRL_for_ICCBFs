@@ -8,6 +8,7 @@ from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from typing import Any
 
+import numpy as np
 from tqdm import tqdm
 
 
@@ -41,3 +42,29 @@ def check_env(env: Any, expected: dict[str, Any] | None) -> None:
             wrong.append(f"{name}: paper.yaml says {want}, the environment has {have}")
     if wrong:
         raise ValueError("the evaluation environment doesn't match paper.yaml: " + "; ".join(wrong))
+
+
+def new_between(cfg: Any, episodes: int, steps: int, barriers: int) -> dict[str, np.ndarray]:
+    """Arrays for what happens between control updates. Empty unless cfg.record_intersample."""
+    if not cfg.record_intersample:
+        return {}
+    return {"h_between": np.full((episodes, steps, barriers), np.nan), "margins": np.full((episodes, steps, barriers), np.nan),
+                "left_box": np.zeros((episodes, steps), dtype=np.int8)}
+
+
+def save_between(arrays: dict[str, np.ndarray], env: Any, episode: int, step: int) -> None:
+    if arrays:
+        b = env.between
+        arrays["h_between"][episode, step], arrays["margins"][episode, step], arrays["left_box"][episode, step] = b.h, b.margin, b.left_box
+
+
+def merge_between(chunk_files: list, total: int) -> dict[str, np.ndarray]:
+    """Put the chunks' arrays back in the bank's order."""
+    out: dict[str, np.ndarray] = {}
+    for file in chunk_files:
+        with np.load(file) as d:
+            for name in ("h_between", "margins", "left_box"):
+                if name in d.files:
+                    part = d[name]
+                    out.setdefault(name, np.zeros((total, *part.shape[1:]), dtype=part.dtype))[d["idxs"]] = part
+    return out

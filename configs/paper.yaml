@@ -14,6 +14,15 @@
 wandb_project: metarl-iccbf-revision   # the original runs are in metarl-iccbf
 episodes_per_bank: 5000
 
+# How new cases train faster. The original cases trained without these.
+#   eval_workers  processes that run the evaluation episodes during training side by side,
+#                 one per episode (recurrent_cleanrl/eval_workers.py). Each episode gets its own
+#                 noise stream; otherwise the episodes are the same as one after another.
+#   fast_margin   the inter-sample margin compiled (fast_margin.py); agrees to about 14 digits.
+speed:
+  eval_workers: {cc: 10, docking: 10, inspection: 5}
+  fast_margin: true   # docking and inspection only
+
 tasks:
   cc:
     title: Cruise control
@@ -310,6 +319,16 @@ tables:
     - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered]}
     - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered]}
     - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered]}
+  # ./run margin and ./run timing use these cases when none are named.
+  # The inspection rows move to inspection_mamba2_noise once that is trained.
+  margin:        # Table 9, tab:margin_ablation
+    - {title: Cruise control, cases: [cc_mamba2_ppo]}
+    - {title: Cooperative docking, cases: [docking_mamba2_ppo]}
+    - {title: Cooperative inspection, cases: [inspection_mamba2_ppo]}
+  timing:        # Table 10, tab:full_step_time
+    - {title: Cruise control, cases: [cc_mamba2_ppo]}
+    - {title: Docking, cases: [docking_mamba2_ppo]}
+    - {title: Inspection, cases: [inspection_mamba2_ppo]}
 
 # File names are the ones paper.tex loads.
 figures:

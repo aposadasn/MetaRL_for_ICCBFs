@@ -6,10 +6,10 @@ import zipfile
 import pytest
 import yaml
 from stable_baselines3.common.vec_env import DummyVecEnv
+from test_cases import model_config
 
 from metarl_iccbf.paper import auto, train
 from metarl_iccbf.paper.cases import PaperError
-from test_cases import model_config
 
 NAME = "docking_mamba2_unfiltered"
 STEPS = 19_997_600  # 20M, in whole rollouts of 28 x 100 steps
@@ -107,19 +107,37 @@ def test_original_models_match(paper):
 def test_environments_have_the_noise_in_the_yaml(name, paper):
     case = paper[name]
     family, adversarial = case.task.family, case.task.adversarial
+    fast = (case.speed or {}).get("fast_margin", False)
     if family == "cc":
         from metarl_iccbf.cruise_control.env import RLCBFcontrol
         env = DummyVecEnv([lambda: RLCBFcontrol(dt=0.1)])
     elif family == "docking":
         from metarl_iccbf.docking.env import RLCBFcontrol
         env = DummyVecEnv([lambda: RLCBFcontrol(dt=0.5, adversarial=adversarial, tof=100.0 if adversarial else 50.0,
-                                                use_filter=case.filter)])
+                                                use_filter=case.filter, fast_margin=fast)])
     else:
         from metarl_iccbf.inspection.env import InspectionEnv
         env = DummyVecEnv([lambda: InspectionEnv(enable_param_randomisation=True, enableNoise=case.noise, adversarial=adversarial,
-                                                 enableCBFtunning=case.filter, use_filter=case.filter)])
+                                                 enableCBFtunning=case.filter, use_filter=case.filter,
+                                                 fast_margin=fast)])
     train.check_environment(case, env)
     key = list(case.task.environment)[-1]
     env.set_attr(key, 2 * case.task.environment[key])
     with pytest.raises(PaperError, match=key):
         train.check_environment(case, env)
+    if family != "cc":
+        env.set_attr(key, case.task.environment[key])
+        env.set_attr("fast_margin", not fast)
+        with pytest.raises(PaperError, match="fast_margin"):
+            train.check_environment(case, env)
+
+
+def test_only_new_cases_train_faster(paper):
+    for case in paper.cases.values():
+        if case.original:
+            assert case.speed is None
+            continue
+        kwargs = train.trainer(case)[1]
+        assert kwargs["eval_workers"] == {"cc": 10, "docking": 10, "inspection": 5}[case.task.family]
+        assert kwargs.get("fast_margin") is (None if case.task.family == "cc" else True)
+        assert train.record(case)["speed"] == case.speed

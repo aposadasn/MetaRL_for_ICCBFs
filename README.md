@@ -149,6 +149,8 @@ Every model in the paper is listed in `configs/paper.yaml` with its full setting
 ./run todo                            # which models need retraining, and why
 ./run auto                            # find idle GPUs, then train and evaluate them all
 ./run check CASE --gpu 4              # quick evaluation of a model that is still training
+./run margin --gpu 4                  # with and without the inter-sample margin (Table 9)
+./run timing                          # time of a complete guidance step (Table 10)
 ```
 
 It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the project folder or in `media/`, or set `MOSEKLM_LICENSE_FILE`. Git ignores the file. The command uses the `iccbf` conda environment; set `PYTHON` to use another one.
@@ -163,9 +165,15 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 
 **Repeating a run.** The seed in `configs/paper.yaml` sets everything random in a training: the network, the policy's actions, starting positions, vehicle parameters and noise. LSTM models repeat exactly on the CPU. Mamba2 models come out slightly different each time because of rounding on the GPU, and so does a run that was interrupted and continued. The paper's original models were trained before the simulations were seeded, so they can't be repeated exactly. Evaluations always repeat.
 
+**Faster training.** New models train with `speed` in `configs/paper.yaml`; the paper's original models didn't. The evaluation during training runs its episodes side by side in worker processes instead of one after another. It is just as often, has the same number of episodes, and uses the same rule to choose the best model, and the episodes are the same except for the noise, which each episode now draws from a stream of its own. Docking and inspection also use a compiled version of the inter-sample margin, which is about 35 times faster and agrees with the old one to about 14 digits. A docking PPO update takes about half as long. Both are switches that are off by default: `eval_workers` in the trainers' `learn()` and `fast_margin` in the docking and inspection environments.
+
 **Checks while training.** While `./run auto` is running, it evaluates each model in training on 200 quick episodes, after 2% of the training and then after every 10%. They are drawn like the paper's 5000 but are other episodes, and no model is ever chosen with them. A check only reads the saved model, so it can't change or stop the training. `./run status` shows the latest one, and `checks.jsonl` in the run folder has them all. You get an alert if a check fails, if a model with the filter is safe in less than 80% of the episodes, or if a model never uses its thrusters.
 
 **Evaluation after training.** When a model is finished, `./run auto` evaluates it on the paper's 5000 episodes before it starts the next one, and sends you the result. It uses the commit that `auto` was started with, so you can keep editing.
+
+**The inter-sample margin.** `./run margin` evaluates the models of Table 9 twice on the same 5000 episodes with the same noise, once with the margin and once with the margin set to zero. Nothing else differs. It also records each barrier at 20 moments between every two control updates, because a violation there can't be seen at the updates. It reports how many episodes were violated at any moment, how many of those can't be seen at the updates, the lowest barrier value, the fuel, and whether the violations are in the fastest episodes. Name cases to compare other models, and add `--episodes 40` for a quick test. Evaluations that are already finished are kept.
+
+**Timing a guidance step.** `./run timing` runs real episodes in one process and times the policy, the ICCBF terms, the margin and the QP. It skips the first 200 steps and times the next 2000. The simulation isn't counted. Run it on the computer named in the paper, with nothing else running. That computer needs this code, the models, the episode banks in `outputs/data/` and the MOSEK licence. The result records which processor and graphics card were used.
 
 **Crash alerts.** While `./run auto` is running, it sends a W&B alert if a training or an evaluation crashes, or if it crashes itself. Turn on email or Slack alerts in your W&B user settings, then try it with `./run auto --test-alert`.
 
@@ -179,6 +187,8 @@ It needs a [MOSEK](https://www.mosek.com) licence: put `mosek.lic` in the projec
 | How a new model was trained | `settings.yaml`, `run.json` (commit, GPU, dates) and `train.log` in the same folder |
 | Quick checks during training | `checks.jsonl` in the same folder |
 | Evaluation results | `outputs/paper_results/<case>/`: `summary.json` and `episodes.mat` |
+| Margin study | `outputs/paper_results/margin/<case>/`: `on/`, `off/` and `comparison.json` |
+| Step times | `outputs/paper_results/timing.json` |
 | Tables and figures | `outputs/paper_results/report/` |
 
 To add a model, add a case to `configs/paper.yaml` and commit it.

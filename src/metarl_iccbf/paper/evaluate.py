@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from metarl_iccbf.paper.cases import (
+    RESULTS,
     ROOT,
     Case,
     Paper,
@@ -47,15 +48,26 @@ def load_bank(case: Case, expected: int) -> dict[str, np.ndarray]:
     return bank
 
 
-def is_evaluated(case: Case) -> bool:
+def result_folder(case: Case, margin: bool | None = None) -> Path:
+    """margin: None for a normal evaluation; True or False for the margin study (reviewer Q6)."""
+    return case.result_dir if margin is None else RESULTS / "margin" / case.name / ("on" if margin else "off")
+
+
+def quick_folder(case: Case, margin: bool | None = None) -> Path:
+    """Where a quick test of a few episodes goes. The report never reads it."""
+    return ROOT / "outputs" / "paper_quick" / (f"{case.name}_eval" + {None: "", True: "_margin_on", False: "_margin_off"}[margin])
+
+
+def is_evaluated(case: Case, margin: bool | None = None) -> bool:
     """Is there a full evaluation of the model that is in the run folder now?"""
-    path = case.result_dir / "summary.json"
+    path = result_folder(case, margin) / "summary.json"
     return (path.exists() and case.checkpoint.exists()
             and json.loads(path.read_text())["model_sha256"] == file_hash(case.checkpoint))
 
 
-def _lock_file(case: Case) -> Path:
-    return case.result_dir.with_name(f"{case.name}.lock")
+def _lock_file(case: Case, margin: bool | None = None) -> Path:
+    folder = result_folder(case, margin)
+    return folder.with_name(f"{folder.name}.lock")
 
 
 def is_being_evaluated(case: Case) -> bool:
@@ -70,10 +82,10 @@ def is_being_evaluated(case: Case) -> bool:
 
 
 @contextmanager
-def only_one(case: Case):
+def only_one(case: Case, margin: bool | None = None):
     """Two evaluations of a case would overwrite each other. The lock goes away with the process."""
-    _lock_file(case).parent.mkdir(parents=True, exist_ok=True)
-    with _lock_file(case).open("a") as f:
+    _lock_file(case, margin).parent.mkdir(parents=True, exist_ok=True)
+    with _lock_file(case, margin).open("a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -81,16 +93,15 @@ def only_one(case: Case):
         yield
 
 
-def run_evaluator(case: Case, model: Path, bank: Path, out: Path, workers: int, legacy: bool = False) -> None:
-    """Run every episode of a bank and save episodes.mat in `out`.
-
-    The evaluation stops if its environment doesn't have the noise and filter that paper.yaml says.
-    """
+def evaluator(case: Case, model: Path, bank: Path, out: Path, workers: int, legacy: bool = False,
+              margin: bool | None = None) -> tuple:
+    """The task's evaluation module, and its settings for this case."""
     policy = {"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network]
     device = "cuda" if case.network == "mamba2" else "cpu"
     common = {"ics_path": str(bank), "model_path": str(model), "policy_type": policy, "algo": case.algo, "device": device,
                   "dt": case.task.dt, "TOF": case.task.tof, "n_workers": workers, "n_chunks": max(32, workers),
-                  "out_dir": str(out), "out_mat": "episodes.mat", "expected": case.environment, "legacy": legacy}
+                  "out_dir": str(out), "out_mat": "episodes.mat", "expected": case.environment, "legacy": legacy,
+                  "use_margin": margin is not False, "record_intersample": margin is not None}
     if case.task.family == "cc":
         from metarl_iccbf.cruise_control.evaluation import eval_parallel as e
         cfg = e.EvalConfig(**common)
@@ -101,19 +112,29 @@ def run_evaluator(case: Case, model: Path, bank: Path, out: Path, workers: int, 
         from metarl_iccbf.inspection.evaluation import eval_parallel as e
         cfg = e.EvalConfig(**common, enable_param_randomisation=True, enableNoise=case.noise,
                            adversarial=case.task.adversarial, use_filter=case.filter)
+    return e, cfg
+
+
+def run_evaluator(*args, **kwargs) -> None:
+    """Run every episode of a bank and save episodes.mat in `out`.
+
+    The evaluation stops if its environment doesn't have the noise and filter that paper.yaml says.
+    """
+    e, cfg = evaluator(*args, **kwargs)
     e.evaluate_parallel(cfg)
 
 
-def evaluate(paper: Paper, case: Case, *args, **kwargs) -> dict:
-    with only_one(case):
-        return _evaluate(paper, case, *args, **kwargs)
+def evaluate(paper: Paper, case: Case, *args, margin: bool | None = None, **kwargs) -> dict:
+    with only_one(case, margin):
+        return _evaluate(paper, case, *args, margin=margin, **kwargs)
 
 
 def _evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None = None, force: bool = False,
-              quick_model: bool = False) -> dict:
+              quick_model: bool = False, margin: bool | None = None) -> dict:
     """Evaluate a case and save episodes.mat and summary.json.
 
     `episodes` runs only the first N episodes. That goes in a separate folder the report never reads.
+    `margin` True or False: the same episodes for the margin study, recorded between the updates too.
     """
     if case.waiting_for:
         raise PaperError(f"{case.name} can't run yet: it needs {case.waiting_for}")
@@ -129,9 +150,12 @@ def _evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None =
         raise PaperError(f"{case.name} hasn't finished training: {now}")
     if not quick_model:
         require_match(case)
-    out = ROOT / "outputs" / "paper_quick" / f"{case.name}_eval" if episodes else case.result_dir
-    if not episodes and is_evaluated(case) and not force:
-        raise PaperError(f"{case.name} is already evaluated. Use --force to replace the result.")
+    if margin is not None and not case.filter:
+        raise PaperError(f"{case.name} has no filter, so it has no margin either")
+    name = case.name + {None: "", True: ", margin on", False: ", margin off"}[margin]
+    out = quick_folder(case, margin) if episodes else result_folder(case, margin)
+    if not episodes and is_evaluated(case, margin) and not force:
+        raise PaperError(f"{name} is already evaluated. Use --force to replace the result.")
 
     config, progress = read_checkpoint(case.checkpoint)
     if not quick_model:  # a quick test model changes a few settings on purpose
@@ -152,11 +176,11 @@ def _evaluate(paper: Paper, case: Case, workers: int = 8, episodes: int | None =
     # `auto` evaluates with a frozen copy of the code, and says which commit that is.
     frozen = os.environ.get("METARL_COMMIT")
     commit, changed = (frozen, False) if frozen else (git("rev-parse", "HEAD"), bool(uncommitted()))
-    print(f"{case.name}: evaluating {episodes or paper.episodes_per_bank} episodes", flush=True)
-    run_evaluator(case, case.checkpoint, bank_path, work, workers)
+    print(f"{name}: evaluating {episodes or paper.episodes_per_bank} episodes", flush=True)
+    run_evaluator(case, case.checkpoint, bank_path, work, workers, margin=margin)
     shutil.rmtree(work / "_chunks_tmp", ignore_errors=True)
     summary = dict(case=case.name, **summarize(case.task, work / "episodes.mat"),
-                   noise=case.noise, filter=case.filter,
+                   noise=case.noise, filter=case.filter, margin=margin is not False,
                    model=str(case.checkpoint.relative_to(ROOT)), model_sha256=file_hash(case.checkpoint),
                    model_steps=progress.get("num_timesteps"), model_settings={k: v for k, v in config.items() if not k.endswith("_space")},
                    bank=str(case.task.bank.relative_to(ROOT)), bank_sha256=file_hash(case.task.bank),

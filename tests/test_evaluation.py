@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from metarl_iccbf.parallel_eval import check_env, run_chunks
 from metarl_iccbf.paper.evaluate import load_bank
+from metarl_iccbf.parallel_eval import check_env, run_chunks
 
 
 class FakeModel:
@@ -20,25 +20,26 @@ class FakeModel:
         return np.full(self.size, 0.1), None
 
 
-def evaluator(family, case, steps, monkeypatch, legacy=False):
+def evaluator(family, case, steps, monkeypatch, legacy=False, **options):
     """An evaluator module set up as one of its worker processes would be, with a fake model."""
     if family == "cc":
         from metarl_iccbf.cruise_control.env import RLCBFcontrol
         from metarl_iccbf.cruise_control.evaluation import eval_parallel as e
-        env, size = RLCBFcontrol(dt=0.1, deterministic=True), 4
+        env, size = RLCBFcontrol(dt=0.1, deterministic=True, **options), 4
     elif family == "docking":
         from metarl_iccbf.docking.env import RLCBFcontrol
         from metarl_iccbf.docking.evaluation import eval_parallel as e
-        env = RLCBFcontrol(dt=0.5, deterministic=True, tof=case.task.tof, adversarial=case.task.adversarial, use_filter=case.filter)
+        env = RLCBFcontrol(dt=0.5, deterministic=True, tof=case.task.tof, adversarial=case.task.adversarial, use_filter=case.filter,
+                           **options)
         size = case.action_size
     else:
         from metarl_iccbf.inspection.env import InspectionEnv
         from metarl_iccbf.inspection.evaluation import eval_parallel as e
         env = InspectionEnv(enable_param_randomisation=True, enableNoise=case.noise, adversarial=case.task.adversarial,
-                            enableCBFtunning=case.filter, use_filter=case.filter)
+                            enableCBFtunning=case.filter, use_filter=case.filter, **options)
         size = case.action_size
     cfg = e.EvalConfig(ics_path=str(case.task.bank), model_path="", policy_type="LSTM", dt=case.task.dt,
-                       TOF=steps * case.task.dt, legacy=legacy)
+                       TOF=steps * case.task.dt, legacy=legacy, **options)
     for name, value in dict(_MODEL=FakeModel(size), _ENV=env, _CFG=cfg, _SPEC=None, _PROGRESS_Q=None).items():
         monkeypatch.setattr(e, name, value, raising=False)
     bank = e._load_episode_bank(str(case.task.bank))

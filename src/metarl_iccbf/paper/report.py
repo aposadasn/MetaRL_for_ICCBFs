@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from metarl_iccbf.paper import margin, timing
 from metarl_iccbf.paper.cases import NETWORK_LABEL, RESULTS, ROOT, Case, Paper
+from metarl_iccbf.paper.margin import BARRIERS
 
 REPORT = RESULTS / "report"
+TBD = r"\tbd"
 
 
 def load(case: Case) -> dict | None:
@@ -77,7 +80,8 @@ def main_table(paper: Paper) -> tuple[str, str, list[str]]:
 
 
 def unfiltered_table(paper: Paper) -> tuple[str, str, list[str]]:
-    text = [f"{'':18}{'fuel (m/s)':>16}{'safe %':>8}{'compl. %':>10}"]
+    text = [f"{'':18}{'fuel (m/s)':>16}{'safe %':>8}{'compl. %':>10}{'step (ms)':>11}"]
+    times = timing.load()
     tex = [r"\begin{tabular}{@{}l l c c c c@{}}", r"\hline",
            r"\textbf{Task} & \textbf{Controller} & $\boldsymbol{\mu \pm \sigma}$ & \textbf{Safe (\%)} & "
            r"\textbf{Compl.\ (\%)} & \textbf{Step time (ms)} \\", r"\hline"]
@@ -94,10 +98,66 @@ def unfiltered_table(paper: Paper) -> tuple[str, str, list[str]]:
                 tex.append(rf" & {long} & \tbd & \tbd & \tbd & \tbd \\")
                 continue
             f = s["fuel"]
-            text.append(f"  {short:16}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}")
-            tex.append(rf" & {long} & ${sig(f['mean'])} \pm {sig(f['std'])}$ & {pct(s['safe_pct'])} & {pct(s['completion_pct'])} & \tbd \\")
+            ms = sig(times[name]["total"]["mean"]) if name in times else None
+            text.append(f"  {short:16}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{ms or 'not timed':>11}")
+            tex.append(rf" & {long} & ${sig(f['mean'])} \pm {sig(f['std'])}$ & {pct(s['safe_pct'])} & {pct(s['completion_pct'])} & {ms or TBD} \\")
         tex.append(r"\hline")
     return "\n".join(text), "\n".join(tex + [r"\end{tabular}"]), missing
+
+
+def margin_table(paper: Paper) -> tuple[str, str, list[str]]:
+    """Table 9. A barrier in other units than the first gets its own value."""
+    text, missing = [], []
+    tex = [r"\begin{tabular}{@{}l l c c c@{}}", r"\hline",
+           r"\textbf{Task} & \textbf{Margin} & \textbf{Inter-sample viol.\ (\%)} & $\boldsymbol{\min h}$ & "
+           r"\textbf{Fuel} $\boldsymbol{\mu \pm \sigma}$ \\", r"\hline"]
+    for row in paper.tables["margin"]:
+        case = paper[row["cases"][0]]
+        r = margin.load(case)
+        tex.append(rf"\multirow{{2}}{{*}}{{{row['title']} ($T={case.task.dt:g}$~s)}}")
+        if r is None:
+            missing.append(f"{case.name} (./run margin)")
+            text.append(f"\n{case.name}: not done, needs ./run margin {case.name}")
+        else:
+            text.append(margin.text(case, r))
+        for key, label in (("on", r"$\hat{\nu}_k$ of Eq.~\eqref{eq:app_nu_da}"), ("off", r"$\hat{\nu}_k=0$")):
+            if r is None:
+                tex.append(rf" & {label} & \tbd & \tbd & \tbd \\")
+                continue
+            s = r[key]
+            units = {"m": "~m", "deg": r"^\circ", "": ""}
+            lows = r",\ ".join(f"{sig(v['value'])}{units[v['unit']]}" for v in s["min_h"].values())
+            tex.append(rf" & {label} & {sig(s['violated_pct'])} & ${lows}$ & ${sig(s['fuel']['mean'])} \pm {sig(s['fuel']['std'])}$ \\")
+        tex.append(r"\hline")
+    if len(BARRIERS["inspection"]) > 1:
+        text += ["", "In the LaTeX table the three inspection values are: " + ", ".join(n for n, _ in BARRIERS["inspection"]) + "."]
+    return "\n".join(text), "\n".join(tex + [r"\end{tabular}"]), missing
+
+
+def timing_table(paper: Paper) -> tuple[str, str, list[str]]:
+    """Table 10. Medians, and the 99th percentile of the total."""
+    saved, missing = timing.load(), []
+    columns = [*timing.PARTS, "total"]
+    text = [f"  {'median ms':18}{'T (s)':>7}" + "".join(f"{c:>9}" for c in columns) + f"{'99%':>9}{'total/T':>9}"]
+    tex = [r"\begin{tabular}{@{}l c c c c c c c c@{}}", r"\hline",
+           r"\textbf{Task} & $\boldsymbol{T}$ \textbf{(s)} & \textbf{Actor} & \textbf{ICCBF terms} & \textbf{DA margin} & "
+           r"\textbf{QP} & \textbf{Total} & \textbf{99th pct.} & \textbf{Total}$\boldsymbol{/T}$ \\", r"\hline"]
+    for row in paper.tables["timing"]:
+        case = paper[row["cases"][0]]
+        r = saved.get(case.name)
+        if r is None:
+            missing.append(f"{case.name} (./run timing)")
+            text.append(f"  {row['title']:18}{case.task.dt:7g}   not timed")
+            tex.append(rf"{row['title']} & {case.task.dt:g} &" + r" \tbd &" * 6 + r" \tbd \\")
+            continue
+        values = [r[c]["median"] for c in columns] + [r["total"]["p99"]]
+        text.append(f"  {row['title']:18}{case.task.dt:7g}" + "".join(f"{v:9.3f}" for v in values) + f"{r['total_over_period']:9.2%}")
+        tex.append(rf"{row['title']} & {case.task.dt:g} & " + " & ".join(sig(v) for v in values)
+                   + rf" & {sig(100 * r['total_over_period'])}\% \\")
+    for m in sorted({f"{r['machine']['cpu']}, {r['machine']['gpu']}, CPU load before starting {r['machine']['load_at_start']:.1f}"
+                     for r in saved.values()}):
+        text.append(f"  measured on {m}")
+    return "\n".join(text), "\n".join(tex + [r"\hline", r"\end{tabular}"]), missing
 
 
 def scatter(cases: list[Case], out: Path) -> None:
@@ -182,7 +242,9 @@ def report(paper: Paper, figures: bool = True) -> None:
     (REPORT / "figures").mkdir(parents=True, exist_ok=True)
     missing: set[str] = set()
     for name, title, build in (("main", "Table 6: all models", main_table),
-                               ("unfiltered", "Table 8: Mamba2 with and without the filter", unfiltered_table)):
+                               ("unfiltered", "Table 8: Mamba2 with and without the filter", unfiltered_table),
+                               ("margin", "Table 9: with and without the inter-sample margin", margin_table),
+                               ("timing", "Table 10: time of a guidance step", timing_table)):
         text, tex, gone = build(paper)
         missing |= set(gone)
         (REPORT / f"table_{name}.txt").write_text(text + "\n")

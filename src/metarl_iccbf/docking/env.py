@@ -12,7 +12,9 @@ import numpy as np
 from gymnasium import spaces
 from scipy import integrate
 
-from .barriers import ICCBF
+from metarl_iccbf.intersample import FRACTIONS, Between, left_box
+
+from .barriers import ICCBF, MARGIN_BOX
 from .dynamics import dynamicsAndControl
 from .goal_and_qp import DockingCase
 
@@ -22,10 +24,25 @@ class RLCBFcontrol(gym.Env):
     def __init__(self, dt, deterministic=False, nInitstates=10, setconst=False,
                  adversarial=False, tof=50.0, adv_omega_min=None, adv_omega_max=None,
                  adv_delta_omega=None, adv_delta_omega_max=None,
-                 morl: bool = False, use_filter: bool = True):
-        """use_filter=False: the action is the thrust itself (2 values), with no ICCBF terms, margin or QP."""
+                 morl: bool = False, use_filter: bool = True,
+                 use_margin: bool = True, record_intersample: bool = False, fast_margin: bool = False):
+        """use_filter=False: the action is the thrust itself (2 values), with no ICCBF terms, margin or QP.
+        use_margin=False: the inter-sample margin is zero and nothing else changes.
+        record_intersample=True: self.between describes each sampling period, see intersample.py.
+        fast_margin=True: the same margin, compiled (fast_margin.py); it agrees to about 14 digits.
+        """
         super().__init__()
         self.use_filter = bool(use_filter)
+        self.use_margin = bool(use_margin)
+        self.fast_margin = bool(fast_margin)
+        if self.fast_margin:
+            from metarl_iccbf.fast_margin import FastDockingICCBF
+            self._iccbf_class = FastDockingICCBF
+        else:
+            self._iccbf_class = ICCBF
+        self.record_intersample = bool(record_intersample)
+        self.between = None
+        self.last_margin = 0.0
       
         self.onestep = False 
         self.TOF = tof
@@ -81,7 +98,7 @@ class RLCBFcontrol(gym.Env):
         self.thrust_mag_noise_frac = 0.02   # 2% magnitude noise
         self.thrust_dir_noise_std  = 1.745e-3  # rad = 0.1 deg (optional)
    
-        self.iccbf = ICCBF(mu=self.mu, r=self.r, gamma=self.gamma,rho=self.rho,
+        self.iccbf = self._iccbf_class(mu=self.mu, r=self.r, gamma=self.gamma,rho=self.rho,
             m=self.m, om=self.om, umax=self.umax)
         (
             self.b2_func,
@@ -195,7 +212,7 @@ class RLCBFcontrol(gym.Env):
         
         
        
-        self.iccbf = ICCBF(mu=self.mu, r=self.r, gamma=self.gamma,rho=self.rho,m = self.m, om=self.om,umax=self.umax)
+        self.iccbf = self._iccbf_class(mu=self.mu, r=self.r, gamma=self.gamma,rho=self.rho,m = self.m, om=self.om,umax=self.umax)
         
         self.getmargin_docking = self.iccbf.getmargin
         
@@ -431,13 +448,15 @@ class RLCBFcontrol(gym.Env):
         Lgh2ICCBF = self.Lgb2_2_func(*stateCControl)
 
             
-        nuMargin,vals = self.getmargin_docking(self.x0,acoef1, acoef2, hslack,self.tstep)   # new
+        nuMargin = 0.0
+        if self.use_margin:
+            nuMargin,vals = self.getmargin_docking(self.x0,acoef1, acoef2, hslack,self.tstep)   # new
     
         if nuMargin > 50.0:
             # print(nuMargin)
             nuMargin = 50.0
             
-        # nuMargin = 0.0
+        self.last_margin = float(nuMargin)
             
         uOpt,kval, isSolved = self.dockingCase.qp_optimizationICCBF(
             f_x, g_x, hICCBF, LfhICCBF, Lgh1ICCBF, Lgh2ICCBF,
@@ -504,8 +523,13 @@ class RLCBFcontrol(gym.Env):
         self.dynamics.om = om_for_dynamics
 
         ode_out = integrate.solve_ivp(fun=lambda t, y: self.dynamics.ccDynamicsV2(t, y,uOpt=self.control),
-                        t_span=(0.0, tstepCurrent), y0=self.x0, method='RK45', dense_output=False,     rtol=1e-6, atol=1e-6)
+                        t_span=(0.0, tstepCurrent), y0=self.x0, method='RK45', dense_output=self.record_intersample,     rtol=1e-6, atol=1e-6)
 
+        if self.record_intersample:
+            path = np.column_stack([ode_out.sol(tstepCurrent * FRACTIONS), ode_out.y[:,-1]])
+            self.between = Between(h=np.array([min(self.dockingCase.originalh(x) for x in path.T)]),
+                                   margin=np.array([self.last_margin]),
+                                   left_box=left_box(self.x0, path, MARGIN_BOX))
         self.x0 = ode_out.y[:,-1]
 
         # Adversary updates omega for the next step

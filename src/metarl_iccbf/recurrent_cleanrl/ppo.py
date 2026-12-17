@@ -27,6 +27,7 @@ from torch import nn
 
 from .agent import GRUActorCritic, LSTMActorCritic, Mamba2ActorCritic
 from .buffer import RolloutBuffer
+from .eval_workers import EvalWorkers, noise_seeds
 from .progress import Progress
 from .seeding import seed_run
 
@@ -406,6 +407,7 @@ class RecurrentPPO:
         tb_log_name: str | None = None,
         progress_bar: bool = True,
         progress_minutes: float = 10.0,
+        eval_workers: int = 0,
     ) -> RecurrentPPO:
         """Main training loop.
 
@@ -435,6 +437,8 @@ class RecurrentPPO:
         progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
         best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
         seed_run(self.seed, self.num_timesteps, self.env, eval_env)
+        # eval_workers > 0: the evaluation episodes run side by side (eval_workers.py)
+        self._eval_pool = EvalWorkers(eval_env, eval_workers) if eval_workers and eval_env is not None else None
 
         # ---- Progress bar ----
         pbar = None
@@ -608,6 +612,9 @@ class RecurrentPPO:
                 ep_lengths=np.array(eval_results["ep_lengths"]),
             )
         progress.finish()
+        if self._eval_pool is not None:
+            self._eval_pool.close()
+            self._eval_pool = None
 
         return self
 
@@ -938,6 +945,23 @@ class RecurrentPPO:
         n_episodes: int,
     ) -> tuple[float, float]:
         """Run *n_episodes* deterministic rollouts, return mean reward & length."""
+        if getattr(self, "_eval_pool", None) is not None:
+            if self.morl:
+                raise ValueError("eval_workers doesn't support MORL")
+            low, high = ((self.action_space.low, self.action_space.high) if isinstance(self.action_space, gym.spaces.Box)
+                         else (-np.inf, np.inf))
+
+            def act(obs, states, start):
+                obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
+                start_t = torch.as_tensor(start, dtype=torch.float32, device=self.device)
+                with torch.no_grad():
+                    action, *states = self.agent.deterministic_step(obs_t, *states, start_t)
+                return np.clip(action.cpu().numpy(), low, high), states
+
+            self.agent.eval()
+            episodes = self._eval_pool.evaluate(eval_env, noise_seeds(self.seed, self.num_timesteps, n_episodes), act,
+                                                lambda: self.agent.initial_states(1, self.device))
+            return float(np.mean([e[0] for e in episodes])), float(np.mean([e[1] for e in episodes]))
         # Create a temporary copy for evaluation
         if not isinstance(eval_env, VecEnv):
             eval_env_wrapped = DummyVecEnv([lambda: eval_env])

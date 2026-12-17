@@ -110,6 +110,7 @@ def _make_env(
     adversarial: bool = False,
     dv_budget_range: tuple = (0.5, 5.0),
     use_filter: bool = True,
+    fast_margin: bool = False,
 ):
     """Factory that creates one Monitor-wrapped InspectionEnv per subprocess."""
     def _init():
@@ -126,6 +127,7 @@ def _make_env(
             morl_objective_set=morl_objective_set,
             fixed_ic=fixed_ic,
             use_filter=use_filter,
+            fast_margin=fast_margin,
         )
         env.action_space.seed(seed + rank)
         if morl:
@@ -186,6 +188,8 @@ def train_inspection(
     popart_beta: float = 3e-4,
     adversarial: bool = False,
     dv_budget_range: tuple = (0.5, 5.0),
+    fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Network architecture ----
     layers: int | None = None,
@@ -335,6 +339,7 @@ def train_inspection(
         morl_objective_set=morl_objective_set,
         fixed_ic=fixed_ic,
         use_filter=env_type != "unfiltered",
+        fast_margin=fast_margin,
     )
 
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Creating {num_env} environments...", flush=True)
@@ -732,6 +737,7 @@ def train_inspection(
                 eval_env=eval_env,
                 eval_freq=eval_freq,
                 n_eval_episodes=5,
+                eval_workers=eval_workers,
                 best_model_save_path=str(log_dir),
                 log_path=str(log_dir),
                 wandb_run=wandb_run,
@@ -751,6 +757,7 @@ def train_inspection(
                 eval_env=eval_env,
                 eval_freq=eval_freq,
                 n_eval_episodes=5,
+                eval_workers=eval_workers,
                 best_model_save_path=str(log_dir),
                 log_path=str(log_dir),
                 wandb_run=wandb_run,

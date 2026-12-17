@@ -74,6 +74,7 @@ class Case:
     waiting_for: str | None = None
     note: str | None = None
     published: list | None = None
+    speed: dict[str, Any] | None = None  # how a new case trains faster (paper.yaml speed); None for originals
 
     @property
     def label(self) -> str:
@@ -169,8 +170,15 @@ class Paper:
         if set(settings) != expected:
             raise PaperError(f"{name} in paper.yaml: missing {sorted(expected - set(settings))}, "
                              f"not used {sorted(set(settings) - expected)}")
+        original = "run" in c
+        speed = None
+        if not original and raw.get("speed"):
+            family = task.id.removesuffix("_adv")
+            speed = {"eval_workers": raw["speed"]["eval_workers"][family]}
+            if family != "cc":
+                speed["fast_margin"] = raw["speed"]["fast_margin"]
         return Case(name=name, task=task, network=network, algo=algo, settings=settings,
-                    original="run" in c, run=c.pop("run", name), **c)
+                    original=original, run=c.pop("run", name), speed=speed, **c)
 
 
 def differences(settings: dict[str, Any], config: dict[str, Any]) -> tuple[list[str], list[str]]:

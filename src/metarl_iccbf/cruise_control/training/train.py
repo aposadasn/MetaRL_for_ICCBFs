@@ -94,6 +94,7 @@ def train_recurrent(
 
     # ---- Environment ----
     env_type: Literal["iccbf", "rl_only"] = "iccbf",
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
     dt: float = 0.1,
     seed: int = 123,
 
@@ -276,27 +277,27 @@ def train_recurrent(
     if wandb_project is not None:
         import wandb
 
-        wandb_config = dict(
-            model_type=model_type,
-            env_type=env_type,
-            dt=dt,
-            seed=seed,
-            layers=_layers,
-            nodes=_nodes,
-            total_episodes=total_episodes,
-            learning_rate=_learning_rate,
-            lr_type=lr_type,
-            gamma=_gamma,
-            gae_lambda=_gae_lambda,
-            clip_range=_clip_range,
-            ent_coef=_ent_coef,
-            target_kl=_target_kl,
-            n_epochs=_n_epochs,
-            batch_size=_batch_size,
-            n_steps=_n_steps,
-            burn_in=_burn_in,
-            num_env=num_env,
-        )
+        wandb_config = {
+            "model_type": model_type,
+            "env_type": env_type,
+            "dt": dt,
+            "seed": seed,
+            "layers": _layers,
+            "nodes": _nodes,
+            "total_episodes": total_episodes,
+            "learning_rate": _learning_rate,
+            "lr_type": lr_type,
+            "gamma": _gamma,
+            "gae_lambda": _gae_lambda,
+            "clip_range": _clip_range,
+            "ent_coef": _ent_coef,
+            "target_kl": _target_kl,
+            "n_epochs": _n_epochs,
+            "batch_size": _batch_size,
+            "n_steps": _n_steps,
+            "burn_in": _burn_in,
+            "num_env": num_env,
+        }
         if model_type == "mamba2":
             wandb_config.update(
                 mamba_d_model=_mamba_d_model,
@@ -308,12 +309,12 @@ def train_recurrent(
         else:
             wandb_config["hidden_size"] = _hidden_size
 
-        wandb_kwargs = dict(
-            project=wandb_project,
-            name=training_name,
-            config=wandb_config,
-            sync_tensorboard=True,
-        )
+        wandb_kwargs = {
+            "project": wandb_project,
+            "name": training_name,
+            "config": wandb_config,
+            "sync_tensorboard": True,
+        }
         if wandb_resume_id is not None:
             wandb_kwargs["id"] = wandb_resume_id
             wandb_kwargs["resume"] = "must"
@@ -325,6 +326,7 @@ def train_recurrent(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=_n_steps,
         n_eval_episodes=10,
@@ -356,6 +358,7 @@ def train_mamba2_sac(
 
     # ---- Environment ----
     env_type: Literal["iccbf", "rl_only"] = "iccbf",
+    eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
     dt: float = 0.1,
     seed: int = 123,
 
@@ -551,34 +554,34 @@ def train_mamba2_sac(
     if wandb_project is not None:
         import wandb
 
-        wandb_config = dict(
-            algo="sac",
-            model_type=model_type,
-            env_type=env_type,
-            dt=dt,
-            seed=seed,
-            layers=_layers,
-            nodes=_nodes,
-            total_episodes=total_episodes,
-            learning_rate=_learning_rate,
-            lr_type=lr_type,
-            gamma=_gamma,
-            tau=_tau,
-            ent_coef=ent_coef,
-            target_entropy=target_entropy,
-            ent_coef_min=_ent_coef_min,
-            buffer_size=_buffer_size,
-            chunk_len=_chunk_len,
-            burn_in=_burn_in,
-            batch_size=_batch_size,
-            learning_starts=_learning_starts,
-            train_freq=_train_freq,
-            gradient_steps=_gradient_steps,
-            num_env=num_env,
-            per_step_vel_penalty=per_step_vel_penalty,
-            vel_penalty_coef=vel_penalty_coef,
-            vec_normalize=vec_normalize,
-        )
+        wandb_config = {
+            "algo": "sac",
+            "model_type": model_type,
+            "env_type": env_type,
+            "dt": dt,
+            "seed": seed,
+            "layers": _layers,
+            "nodes": _nodes,
+            "total_episodes": total_episodes,
+            "learning_rate": _learning_rate,
+            "lr_type": lr_type,
+            "gamma": _gamma,
+            "tau": _tau,
+            "ent_coef": ent_coef,
+            "target_entropy": target_entropy,
+            "ent_coef_min": _ent_coef_min,
+            "buffer_size": _buffer_size,
+            "chunk_len": _chunk_len,
+            "burn_in": _burn_in,
+            "batch_size": _batch_size,
+            "learning_starts": _learning_starts,
+            "train_freq": _train_freq,
+            "gradient_steps": _gradient_steps,
+            "num_env": num_env,
+            "per_step_vel_penalty": per_step_vel_penalty,
+            "vel_penalty_coef": vel_penalty_coef,
+            "vec_normalize": vec_normalize,
+        }
         if model_type == "mamba2":
             wandb_config.update(
                 mamba_d_model=_mamba_d_model,
@@ -590,12 +593,12 @@ def train_mamba2_sac(
         else:
             wandb_config["hidden_size"] = _hidden_size
 
-        wandb_kwargs = dict(
-            project=wandb_project,
-            name=training_name,
-            config=wandb_config,
-            sync_tensorboard=True,
-        )
+        wandb_kwargs = {
+            "project": wandb_project,
+            "name": training_name,
+            "config": wandb_config,
+            "sync_tensorboard": True,
+        }
         if wandb_resume_id is not None:
             wandb_kwargs["id"] = wandb_resume_id
             wandb_kwargs["resume"] = "must"
@@ -607,6 +610,7 @@ def train_mamba2_sac(
     # --------------------------------------------------
     model.learn(
         total_timesteps=total_timesteps,
+        eval_workers=eval_workers,
         eval_env=eval_env,
         eval_freq=_chunk_len * 10,
         n_eval_episodes=10,

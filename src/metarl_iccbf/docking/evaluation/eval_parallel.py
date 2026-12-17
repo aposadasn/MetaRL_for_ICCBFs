@@ -13,7 +13,13 @@ from typing import Literal
 import numpy as np
 from scipy.io import savemat
 
-from metarl_iccbf.parallel_eval import check_env, run_chunks
+from metarl_iccbf.parallel_eval import (
+    check_env,
+    merge_between,
+    new_between,
+    run_chunks,
+    save_between,
+)
 
 # Avoid oversubscription when running multiple processes
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -49,6 +55,8 @@ class EvalConfig:
     device: str = "cuda"
     expected: dict | None = None  # values the environment must have, from configs/paper.yaml
     legacy: bool = False          # as the paper's first draft was evaluated, see _set_episode
+    use_margin: bool = True
+    record_intersample: bool = False  # also save what happens between the control updates (h_between, margins, left_box)
 
     n_workers: int = 8
     n_chunks: int = 32
@@ -149,7 +157,7 @@ def _init_worker(progress_q, cfg: EvalConfig):
     # Create env once
     from metarl_iccbf.docking.env import RLCBFcontrol
     _ENV = RLCBFcontrol(dt=cfg.dt, deterministic=True, tof=cfg.TOF, adversarial=cfg.adversarial,
-                        use_filter=cfg.use_filter)
+                        use_filter=cfg.use_filter, use_margin=cfg.use_margin, record_intersample=cfg.record_intersample)
     check_env(_ENV, cfg.expected)
 
 
@@ -207,6 +215,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
     hs = np.zeros((K, lenvec), dtype=np.float64)
     Vs = np.zeros((K, lenvec), dtype=np.float64)
     steps_taken = np.zeros((K,), dtype=np.int32)
+    between = new_between(cfg, K, lenvec, 1)
     dones = np.zeros((K, lenvec), dtype=np.int8)
     docked = np.zeros((K,), dtype=np.int8)
 
@@ -252,6 +261,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
             t0 = time.perf_counter()
             obs, reward_temp, terminated, truncated, _info = env.step(action)
             comptimes[j, step] = time.perf_counter() - t0
+            save_between(between, env, j, step)
 
             states[j, step, :] = np.asarray(env.x0, dtype=np.float64).reshape(-1)
             actions[j, step, :] = np.asarray(action, dtype=np.float64).reshape(-1)
@@ -293,6 +303,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
     np.savez_compressed(
         chunk_path,
         idxs=idxs,
+        **between,
         states=states,
         actions=actions,
         rewards=rewards,
@@ -383,6 +394,7 @@ def evaluate_parallel(cfg: EvalConfig):
 
     out_path = os.path.join(cfg.out_dir, cfg.out_mat)
     savemat(out_path, {
+        **merge_between(chunk_files, N),
         "states": states,
         "actions": actions,
         "rewards": rewards,

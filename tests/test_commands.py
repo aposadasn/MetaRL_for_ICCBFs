@@ -17,3 +17,15 @@ def test_train_then_evaluate(case):
     for command in (["train", case, "--quick"], ["eval", case, "--quick-model", "--episodes", "3", "--workers", "1"]):
         r = subprocess.run([ROOT / "run", *command], capture_output=True, text=True, timeout=1800, env=dict(os.environ))
         assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+
+
+@pytest.mark.parametrize("case", ["cc_mamba2_ppo", "docking_mamba2_ppo", "inspection_mamba2_ppo"])
+def test_margin_study(case):
+    """Uses the paper's own models, so it's skipped where they aren't downloaded."""
+    from metarl_iccbf.paper.cases import Paper
+    if not Paper()[case].checkpoint.exists():
+        pytest.skip("the model isn't here")
+    r = subprocess.run([ROOT / "run", "margin", case, "--episodes", "2", "--workers", "1"], capture_output=True, text=True,
+                       timeout=1800, env=dict(os.environ))
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert "violated between updates" in r.stdout

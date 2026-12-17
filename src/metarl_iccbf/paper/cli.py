@@ -68,6 +68,12 @@ def show(paper: Paper, case: Case) -> None:
     print(f"  used in           {', '.join([f'table_{t}' for t in tables] + figures) or 'nothing yet'}")
 
 
+def in_tables(paper: Paper, names: list[str], *tables: str) -> list[Case]:
+    """The named cases, or if there are none, every case of these tables."""
+    names = names or [c for t in tables for row in paper.tables[t] for c in row["cases"]]
+    return [paper[n] for n in dict.fromkeys(names)]
+
+
 def queue(paper: Paper, cases: list[Case], args) -> None:
     """Train and evaluate cases one after another. One failure doesn't stop the rest."""
     from metarl_iccbf.paper.evaluate import evaluate
@@ -117,6 +123,12 @@ def main() -> None:
     e.add_argument("--force", action="store_true", help="replace an existing result")
     c = sub.add_parser("check", help="quick evaluation of a model that is still training; `auto` does this by itself")
     c.add_argument("case")
+    m = sub.add_parser("margin", help="reviewer Q6: the same episodes with and without the inter-sample margin")
+    m.add_argument("case", nargs="*", help="default: the ones in Table 9")
+    m.add_argument("--episodes", type=int, help="quick test on the first N episodes; never used in the report")
+    m.add_argument("--force", action="store_true", help="replace existing results")
+    i = sub.add_parser("timing", help="reviewer Q14: time of a complete guidance step (nothing else should be running)")
+    i.add_argument("case", nargs="*", help="default: the ones in Tables 8 and 10")
     q = sub.add_parser("queue", help="train and evaluate several models in order")
     q.add_argument("case", nargs="+")
     d = sub.add_parser("todo", help="which models need retraining, why, and what would happen next")
@@ -133,11 +145,11 @@ def main() -> None:
     k.add_argument("case")
     r = sub.add_parser("report", help="build the paper's tables and figures")
     r.add_argument("--no-figures", action="store_true")
-    for x in (t, e, c, q):
+    for x in (t, e, c, q, m, i):
         x.add_argument("--gpu", help="which GPU to use, e.g. 4")
     for x in (t, q, a):
         x.add_argument("--no-wandb", action="store_true", help="don't log to Weights & Biases")
-    for x in (e, c, q):
+    for x in (e, c, q, m):
         x.add_argument("--workers", type=int, default=8, help="parallel evaluation processes (default 8)")
     args = p.parse_args()
 
@@ -174,6 +186,12 @@ def main() -> None:
             print(f"{case.name}, {checks.EPISODES} episodes")
             for c in checks.history(case):
                 print(f"  {checks.describe(c)}")
+        elif args.command == "margin":
+            from metarl_iccbf.paper import margin
+            margin.run(paper, in_tables(paper, args.case, "margin"), args.workers, args.episodes, args.force)
+        elif args.command == "timing":
+            from metarl_iccbf.paper import timing
+            timing.run(paper, in_tables(paper, args.case, "timing", "unfiltered"))
         elif args.command == "queue":
             queue(paper, [paper[c] for c in args.case], args)
         else:

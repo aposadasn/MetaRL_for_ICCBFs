@@ -11,6 +11,9 @@ from scipy import integrate
 
 # from iccbfs import ICCBF
 from metarl_iccbf.cruise_control.barriers import ICCBF
+from metarl_iccbf.intersample import FRACTIONS, Between, left_box
+
+MARGIN_BOX = np.array([2.0, 2.0])  # m, m/s: how far the margin assumes the state moves in one period
 
 
 class RLCBFcontrol(gym.Env):
@@ -19,8 +22,15 @@ class RLCBFcontrol(gym.Env):
 
     def __init__(self, dt, deterministic=False,
                  per_step_vel_penalty: bool = False,
-                 vel_penalty_coef: float = 0.1):
+                 vel_penalty_coef: float = 0.1,
+                 use_margin: bool = True, record_intersample: bool = False):
+        """use_margin=False: the inter-sample margin is zero and nothing else changes.
+        record_intersample=True: self.between describes each sampling period, see intersample.py.
+        """
         super().__init__()
+        self.use_margin = bool(use_margin)
+        self.record_intersample = bool(record_intersample)
+        self.between = None
    
         DA.init(4, 2)
 
@@ -241,7 +251,7 @@ class RLCBFcontrol(gym.Env):
         Lg_poly = polys["LghICCBF"]
         h_poly  = polys["hICCBF"]
 
-        half_width = np.array([2.0, 2.0], dtype=float)  # δ-box widths
+        half_width = MARGIN_BOX  # δ-box widths
 
         # Lipschitz via DACE bounder (not sampling)
         l_Lfh = self.lipschitz_bound_bounder(Lf_poly, half_width)
@@ -772,7 +782,7 @@ class RLCBFcontrol(gym.Env):
 
         Lgh1ICCBF, LfhICCBF,hICCBF= self.getICCBFvars( f,g, action[0], 1.0, action[1],0.5)
         # Lgh_val, Lfh_val, h_val  = self.getICCBFvars_dace(self.x0, action[0], 1.0, action[1],0.5)
-        nuMargin = self.getmargin(action[0],  action[1],hslack)
+        nuMargin = self.getmargin(action[0],  action[1],hslack) if self.use_margin else 0.0
         
        
         
@@ -806,9 +816,13 @@ class RLCBFcontrol(gym.Env):
         
         # Integration
         ode_out = integrate.solve_ivp(fun=lambda t, y: self.ccDynamicsV2(t, y,uOpt= self.u),
-                        t_span=(0.0, self.tstep), y0=self.x0, method='RK45', dense_output=False, atol=AbsTol, rtol=RelTol)
+                        t_span=(0.0, self.tstep), y0=self.x0, method='RK45', dense_output=self.record_intersample, atol=AbsTol, rtol=RelTol)
    
         xnext = ode_out.y[:,-1]
+        if self.record_intersample:
+            path = np.column_stack([ode_out.sol(self.tstep * FRACTIONS), xnext])
+            self.between = Between(h=np.array([np.min(path[0] - 1.8*path[1])]), margin=np.array([float(nuMargin)]),
+                                   left_box=left_box(self.x0, path, MARGIN_BOX))
             
         originalCBF = xnext[0] - 1.8*xnext[1]
         

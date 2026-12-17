@@ -27,10 +27,11 @@ import torch.nn.functional as F
 from stable_baselines3.common.vec_env import DummyVecEnv, VecEnv
 from torch import nn
 
+from .eval_workers import EvalWorkers, noise_seeds
 from .progress import Progress
-from .seeding import seed_run
 from .replay_buffer import ChunkCollector, SequenceReplayBuffer
 from .sac_agent import GRUSACAgent, LSTMSACAgent, Mamba2SACAgent
+from .seeding import seed_run
 
 # ---------------------------------------------------------------------------
 # Helpers (shared with ppo.py)
@@ -338,6 +339,7 @@ class RecurrentSAC:
         tb_log_name: str | None = None,
         progress_bar: bool = True,
         progress_minutes: float = 30.0,
+        eval_workers: int = 0,
     ) -> RecurrentSAC:
         """Main training loop. Returns *self* for chaining.
 
@@ -362,6 +364,8 @@ class RecurrentSAC:
         progress = Progress(self, best_model_save_path, total_timesteps, progress_minutes)
         best_mean_reward, eval_results = progress.resume(best_mean_reward, eval_results)
         seed_run(self.seed, self.num_timesteps, self.env, eval_env)
+        # eval_workers > 0: the evaluation episodes run side by side (eval_workers.py)
+        self._eval_pool = EvalWorkers(eval_env, eval_workers) if eval_workers and eval_env is not None else None
 
         # ---- Progress bar ----
         pbar = None
@@ -543,6 +547,9 @@ class RecurrentSAC:
                 ep_lengths=np.array(eval_results["ep_lengths"]),
             )
         progress.finish()
+        if self._eval_pool is not None:
+            self._eval_pool.close()
+            self._eval_pool = None
 
         return self
 
@@ -736,6 +743,18 @@ class RecurrentSAC:
         n_episodes: int,
     ) -> tuple[float, float]:
         """Run *n_episodes* deterministic rollouts, return mean reward & length."""
+        if getattr(self, "_eval_pool", None) is not None:
+            def act(obs, states, start):
+                obs_t = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
+                start_t = torch.as_tensor(start, dtype=torch.float32, device=self.device)
+                with torch.no_grad():
+                    action, _, states = self.agent.step_actor(obs_t, states, start_t, deterministic=True)
+                return np.clip(action.cpu().numpy(), -1.0, 1.0), states
+
+            self.agent.eval()
+            episodes = self._eval_pool.evaluate(eval_env, noise_seeds(self.seed, self.num_timesteps, n_episodes), act,
+                                                lambda: self.agent.initial_actor_states(1, self.device))
+            return float(np.mean([e[0] for e in episodes])), float(np.mean([e[1] for e in episodes]))
         if not isinstance(eval_env, VecEnv):
             eval_env_wrapped = DummyVecEnv([lambda: eval_env])
         else:

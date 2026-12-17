@@ -3,6 +3,9 @@ import symengine as se
 from daceypy import DA
 from sympy.utilities.lambdify import lambdify
 
+# km, km, km/s, km/s, rad: how far the margin assumes the state moves in one period
+MARGIN_BOX = np.array([0.002, 0.002, 0.000005, 0.000005, 0.0002], dtype=float)
+
 
 class ICCBF:
     """
@@ -170,7 +173,7 @@ class ICCBF:
     def getmargin(self, x0, a1, a2, hslack, tstep):
         x0 = np.asarray(x0, dtype=float).flatten()
 
-        half_width = np.array([0.002, 0.002, 0.000005, 0.000005, 0.0002], dtype=float)
+        half_width = MARGIN_BOX
 
         vals, polys = self.getICCBFvars_dace_docking(
             x0=x0, a1=a1, a2=a2, return_polys=True, da_order=4

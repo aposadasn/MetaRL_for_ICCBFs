@@ -38,14 +38,12 @@ class DockingCase:
         self._qp_problem = cp.Problem(cp.Minimize(_cost), _constraints)
 
     def generate_evenly_spread_cone_points_2d(self, n_points=1000, r_max=100.0):
-        points = []
-        for _ in range(n_points):
-            r = r_max
-            theta = np.random.uniform(-self.gamma, self.gamma)
-            x = (r + self.rho) * np.cos(theta)
-            y = r * np.sin(theta)
-            points.append([x, y, 0.0, 0.0, 0.0])
-        return np.array(points)
+        # One call draws the same numbers, in the same order, as n_points calls of one number each.
+        theta = np.random.uniform(-self.gamma, self.gamma, size=n_points)
+        points = np.zeros((n_points, 5))
+        points[:, 0] = (r_max + self.rho) * np.cos(theta)
+        points[:, 1] = r_max * np.sin(theta)
+        return points
 
     def originalh(self, x):
         rcp = np.array([
