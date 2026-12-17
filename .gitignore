@@ -51,5 +51,6 @@ ResultsEval/
 *.mjlog
 
 .claude/
-# Local notes
+# Local notes and paper files
 CLAUDE.md
+/paper/
