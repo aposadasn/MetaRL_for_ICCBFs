@@ -261,7 +261,7 @@ class Auto:
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a") as f:
             return subprocess.Popen(
-                ["nice", "-n", "10", sys.executable, "-m", "metarl_iccbf.paper", command, case.name, "--workers", str(workers)],
+                [sys.executable, "-m", "metarl_iccbf.paper", command, case.name, "--workers", str(workers)],
                 cwd=ROOT, env={**training.environment(gpu, code), "METARL_COMMIT": self.commit},
                 stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
 
