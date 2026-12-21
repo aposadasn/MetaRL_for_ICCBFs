@@ -82,3 +82,30 @@ def test_inspection_violation_penalty():
         reward, same_steps, _ = crash(penalty)
         assert same_steps == steps  # the penalty only changes the reward
         assert reward == pytest.approx(default - (penalty - 1.0))
+
+
+def test_docking_progress_shaping():
+    """Same motion; each step's reward changes by k * (gamma * phi' - phi), phi = -V / V(start)."""
+    from metarl_iccbf.docking.env import RLCBFcontrol
+    k, gamma = 10.0, 0.995
+    plain = RLCBFcontrol(dt=0.5, use_filter=False)
+    shaped = RLCBFcontrol(dt=0.5, use_filter=False, progress_shaping=k, shaping_gamma=gamma)
+    from metarl_iccbf.recurrent_cleanrl.seeding import Seeded
+    for env in (plain, shaped):
+        Seeded(env).reset(seed=3)
+        env.use_noise = False
+    np.testing.assert_allclose(shaped.x0, plain.x0)
+    v0 = plain.dockingCase.calculate_V_and_dV(plain.x0)[0]
+    phi = -1.0
+    for _ in range(20):
+        a = np.array([-0.5, 0.1])
+        _, r_plain, done, _, _ = plain.step(a)
+        _, r_shaped, done2, _, _ = shaped.step(a)
+        np.testing.assert_allclose(shaped.x0, plain.x0)
+        assert done == done2
+        new = -plain.dockingCase.calculate_V_and_dV(plain.x0)[0] / v0
+        if r_plain != -10.0:  # a crash keeps its -10
+            assert r_shaped == pytest.approx(r_plain + k * (gamma * new - phi))
+        phi = new
+        if done:
+            break

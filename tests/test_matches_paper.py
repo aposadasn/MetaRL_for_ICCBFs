@@ -103,7 +103,8 @@ def test_original_models_match(paper):
 
 @pytest.mark.parametrize("name", ["cc_mamba2_ppo", "docking_mamba2_ppo", "docking_adv_mamba2_unfiltered",
                                   "inspection_mamba2_ppo", "inspection_mamba2_noise", "inspection_adv_mamba2_noise",
-                                  "inspection_mamba2_unfiltered", "inspection_mamba2_unfiltered_penalty200"])
+                                  "inspection_mamba2_unfiltered", "inspection_mamba2_unfiltered_penalty200",
+                                  "docking_mamba2_unfiltered_shaping10"])
 def test_environments_have_the_noise_in_the_yaml(name, paper):
     case = paper[name]
     family, adversarial = case.task.family, case.task.adversarial
@@ -114,7 +115,9 @@ def test_environments_have_the_noise_in_the_yaml(name, paper):
     elif family == "docking":
         from metarl_iccbf.docking.env import RLCBFcontrol
         env = DummyVecEnv([lambda: RLCBFcontrol(dt=0.5, adversarial=adversarial, tof=100.0 if adversarial else 50.0,
-                                                use_filter=case.filter, fast_margin=fast)])
+                                                use_filter=case.filter, fast_margin=fast,
+                                                progress_shaping=case.progress_shaping or 0.0,
+                                                shaping_gamma=case.settings["gamma"])])
     else:
         from metarl_iccbf.inspection.env import InspectionEnv
         env = DummyVecEnv([lambda: InspectionEnv(enable_param_randomisation=True, enableNoise=case.noise, adversarial=adversarial,
@@ -159,3 +162,20 @@ def test_violation_penalty(paper):
     with pytest.raises(PaperError, match="only for inspection"):
         paper._case("x", {"task": "docking", "network": "mamba2", "algo": "ppo", "recipe": "docking_mamba2_ppo",
                           "violation_penalty": 5.0}, __import__("yaml").safe_load(paper.path.read_text()))
+
+
+def test_progress_shaping(paper):
+    case = paper["docking_mamba2_unfiltered_shaping10"]
+    assert train.trainer(case)[1]["progress_shaping"] == 10.0
+    assert train.record(case)["progress_shaping"] == 10.0
+    assert "progress_shaping" not in case.environment
+    for name in ("docking_mamba2_unfiltered", "docking_mamba2_ppo"):
+        assert "progress_shaping" not in train.trainer(paper[name])[1]
+        assert "progress_shaping" not in train.record(paper[name])
+    from metarl_iccbf.docking.env import RLCBFcontrol
+    env = DummyVecEnv([lambda: RLCBFcontrol(dt=0.5, use_filter=False, fast_margin=True)])
+    with pytest.raises(PaperError, match="progress_shaping: paper.yaml says 10.0"):
+        train.check_environment(case, env)
+    env = DummyVecEnv([lambda: RLCBFcontrol(dt=0.5, use_filter=False, fast_margin=True, progress_shaping=10.0)])
+    with pytest.raises(PaperError, match="shaping_gamma"):
+        train.check_environment(case, env)

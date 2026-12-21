@@ -46,6 +46,8 @@ def trainer(case: Case):
     elif family == "docking":
         from metarl_iccbf.docking.training import train as t
         kwargs.update(adversarial=case.task.adversarial, use_filter=case.filter)
+        if case.progress_shaping is not None:
+            kwargs["progress_shaping"] = case.progress_shaping
         if case.algo == "ppo":
             fn = {"mamba2": t.train_docking_mamba2, "lstm": t.train_docking_lstm, "gru": t.train_docking_gru}[case.network]
         else:
@@ -96,6 +98,15 @@ def check_environment(case: Case, env) -> None:
         for have in set(env.get_attr("violation_penalty")):
             if have != want:
                 wrong.append(f"violation_penalty: paper.yaml says {want}, the environment has {have}")
+    if case.task.family == "docking":  # the same
+        want = 0.0 if case.progress_shaping is None else case.progress_shaping
+        for have in set(env.get_attr("progress_shaping")):
+            if have != want:
+                wrong.append(f"progress_shaping: paper.yaml says {want}, the environment has {have}")
+        if want:
+            for have in set(env.get_attr("shaping_gamma")):
+                if have != case.settings["gamma"]:
+                    wrong.append(f"shaping_gamma: should be the training's gamma {case.settings['gamma']}, it is {have}")
     if wrong:
         raise PaperError(f"{case.name}: the environment doesn't match paper.yaml:\n  " + "\n  ".join(wrong))
 
@@ -105,6 +116,7 @@ def record(case: Case) -> dict:
     return dict(task=case.task.id, network=case.network, algo=case.algo, noise=case.noise, filter=case.filter,
                 environment=case.environment, **({"speed": case.speed} if case.speed else {}),
                 **({"violation_penalty": case.violation_penalty} if case.violation_penalty is not None else {}),
+                **({"progress_shaping": case.progress_shaping} if case.progress_shaping is not None else {}),
                 **case.settings)
 
 

@@ -25,13 +25,23 @@ class RLCBFcontrol(gym.Env):
                  adversarial=False, tof=50.0, adv_omega_min=None, adv_omega_max=None,
                  adv_delta_omega=None, adv_delta_omega_max=None,
                  morl: bool = False, use_filter: bool = True,
-                 use_margin: bool = True, record_intersample: bool = False, fast_margin: bool = False):
+                 use_margin: bool = True, record_intersample: bool = False, fast_margin: bool = False,
+                 progress_shaping: float = 0.0, shaping_gamma: float = 1.0):
         """use_filter=False: the action is the thrust itself (2 values), with no ICCBF terms, margin or QP.
         use_margin=False: the inter-sample margin is zero and nothing else changes.
         record_intersample=True: self.between describes each sampling period, see intersample.py.
         fast_margin=True: the same margin, compiled (fast_margin.py); it agrees to about 14 digits.
+        progress_shaping: adds k * (gamma * phi(next state) - phi(state)) to each step's reward, with
+            phi = -V / V(start of the episode), V being the filter's own target function (calculate_V_and_dV),
+            and gamma the training's discount (shaping_gamma). So reaching V = 0 from the start earns about k.
+            Potential-based shaping (Ng et al. 1999) doesn't change which policy is best. The paper's models
+            used 0. A crash still ends with a reward of -10.
         """
         super().__init__()
+        self.progress_shaping = float(progress_shaping)
+        self.shaping_gamma = float(shaping_gamma)
+        self._phi = 0.0
+        self._v_start = 1.0
         self.use_filter = bool(use_filter)
         self.use_margin = bool(use_margin)
         self.fast_margin = bool(fast_margin)
@@ -280,6 +290,9 @@ class RLCBFcontrol(gym.Env):
         # Store empty arrays
         self.tt = np.array(0)
 
+        if self.progress_shaping:
+            self._v_start = max(float(self.dockingCase.calculate_V_and_dV(self.x0)[0]), 1e-12)
+            self._phi = -1.0
         observation = self.x0
 
         observation = self.scaleObservation(observation)
@@ -452,10 +465,8 @@ class RLCBFcontrol(gym.Env):
         if self.use_margin:
             nuMargin,vals = self.getmargin_docking(self.x0,acoef1, acoef2, hslack,self.tstep)   # new
     
-        if nuMargin > 50.0:
-            # print(nuMargin)
-            nuMargin = 50.0
-            
+        nuMargin = min(nuMargin, 50.0)
+
         self.last_margin = float(nuMargin)
             
         uOpt,kval, isSolved = self.dockingCase.qp_optimizationICCBF(
@@ -588,6 +599,10 @@ class RLCBFcontrol(gym.Env):
         V_raw, _ = self.dockingCase.calculate_V_and_dV(self.x0)
         # Rescale for reward shaping so it's O(1–10)
         V_scaled = V_raw / 1e6
+        if self.progress_shaping:
+            phi = -V_raw / self._v_start
+            reward += self.progress_shaping * (self.shaping_gamma * phi - self._phi)
+            self._phi = phi
 
         # Success detection: small V AND never violated CBF
         success_threshold = 0.03 / 1e6

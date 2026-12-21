@@ -78,6 +78,8 @@ class Case:
     # Inspection only: reward lost for breaking a limit. None means the environment's 1, as the paper's models.
     # Not in `environment`, because evaluation doesn't use the reward.
     violation_penalty: float | None = None
+    # Docking only: size of the potential-based progress reward (docking/env.py). None means 0, as the paper's models.
+    progress_shaping: float | None = None
 
     @property
     def label(self) -> str:
@@ -182,6 +184,8 @@ class Paper:
                 speed["fast_margin"] = raw["speed"]["fast_margin"]
         if "violation_penalty" in c and task.family != "inspection":
             raise PaperError(f"{name} in paper.yaml: violation_penalty is only for inspection")
+        if "progress_shaping" in c and task.family != "docking":
+            raise PaperError(f"{name} in paper.yaml: progress_shaping is only for docking")
         return Case(name=name, task=task, network=network, algo=algo, settings=settings,
                     original=original, run=c.pop("run", name), speed=speed, **c)
 

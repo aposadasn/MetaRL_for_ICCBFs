@@ -67,7 +67,7 @@ class LinearSchedule:
 def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
               init_da: bool, da_order: int, da_vars: int,
               adversarial: bool = False, adv_kwargs: dict | None = None, use_filter: bool = True,
-              fast_margin: bool = False):
+              fast_margin: bool = False, progress_shaping: float = 0.0, shaping_gamma: float = 1.0):
     """Factory for SubprocVecEnv. Must create a fresh env per subprocess."""
     def _init():
         # DA must be initialized per-process (process-global state)
@@ -80,7 +80,8 @@ def _make_env(rank: int, dt: float, deterministic: bool, seed: int,
         from metarl_iccbf.docking.env import RLCBFcontrol
         env = RLCBFcontrol(dt=dt, deterministic=deterministic,
                            tof=100.0 if adversarial else 50.0,
-                           adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                           adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin,
+                           progress_shaping=progress_shaping, shaping_gamma=shaping_gamma, **(adv_kwargs or {}))
         env.action_space.seed(seed + rank)
         return Monitor(Seeded(env))
     return _init
@@ -141,6 +142,7 @@ def train_docking_mamba2(
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
     fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    progress_shaping: float = 0.0,  # docking env: potential-based progress reward; the paper's models used 0
     eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
@@ -175,7 +177,7 @@ def train_docking_mamba2(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -188,7 +190,7 @@ def train_docking_mamba2(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -200,7 +202,7 @@ def train_docking_mamba2(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -374,6 +376,7 @@ def train_docking_gru(
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
     fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    progress_shaping: float = 0.0,  # docking env: potential-based progress reward; the paper's models used 0
     eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
@@ -408,7 +411,7 @@ def train_docking_gru(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -421,7 +424,7 @@ def train_docking_gru(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -433,7 +436,7 @@ def train_docking_gru(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -600,6 +603,7 @@ def train_docking_lstm(
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
     fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    progress_shaping: float = 0.0,  # docking env: potential-based progress reward; the paper's models used 0
     eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
@@ -634,7 +638,7 @@ def train_docking_lstm(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -647,7 +651,7 @@ def train_docking_lstm(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # Eval env (main process)
     if init_da:
@@ -659,7 +663,7 @@ def train_docking_lstm(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=gamma, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging
@@ -837,6 +841,7 @@ def train_docking_sac(
     adv_kwargs: dict | None = None,
     use_filter: bool = True,
     fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    progress_shaping: float = 0.0,  # docking env: potential-based progress reward; the paper's models used 0
     eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Logging ----
@@ -914,7 +919,7 @@ def train_docking_sac(
         train_env = SubprocVecEnv([
             _make_env(i, dt, deterministic=False, seed=seed,
                       init_da=init_da, da_order=da_order, da_vars=da_vars,
-                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin)
+                      adversarial=adversarial, adv_kwargs=adv_kwargs, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=_gamma)
             for i in range(num_env)
         ], start_method="spawn")
     else:
@@ -927,7 +932,7 @@ def train_docking_sac(
         from metarl_iccbf.docking.env import RLCBFcontrol
         train_env = RLCBFcontrol(dt=dt, deterministic=False,
                                  tof=100.0 if adversarial else 50.0,
-                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                                 adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=_gamma, **(adv_kwargs or {}))
 
     # Wrap training env with reward normalisation (eval env left raw for interpretability)
     train_env = VecNormalize(train_env, norm_obs=False, norm_reward=True, clip_reward=10.0)
@@ -942,7 +947,7 @@ def train_docking_sac(
     from metarl_iccbf.docking.env import RLCBFcontrol
     eval_env = RLCBFcontrol(dt=dt, deterministic=True,
                             tof=100.0 if adversarial else 50.0,
-                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, **(adv_kwargs or {}))
+                            adversarial=adversarial, use_filter=use_filter, fast_margin=fast_margin, progress_shaping=progress_shaping, shaping_gamma=_gamma, **(adv_kwargs or {}))
 
     # --------------------------------------------------
     # Naming + logging

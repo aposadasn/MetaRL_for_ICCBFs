@@ -248,6 +248,16 @@ cases:
     {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false}
   inspection_mamba2_unfiltered:
     {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false}
+  # Without the filter nothing steers the spacecraft to the target, and the reward barely asks for it: success
+  # is worth 0.01 and missing the target about 5e-4, against up to 0.02 of fuel per step. These add a progress
+  # reward (potential-based, worth about k for reaching the target), chosen before training, not tuned:
+  # 10 is 5x an episode's largest fuel cost; 50 checks that the result doesn't depend on the value.
+  docking_mamba2_unfiltered_shaping10:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
+     progress_shaping: 10.0, note: "progress reward 10"}
+  docking_mamba2_unfiltered_shaping50:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
+     progress_shaping: 50.0, note: "progress reward 50"}
   docking_lstm_unfiltered:
     {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false}
   docking_adv_lstm_unfiltered:
@@ -306,6 +316,11 @@ retrain:
     - {case: inspection_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
     - {case: inspection_mamba2_unfiltered_penalty200, why: "reviewer Q2, Table 8: with penalty 1 the policy crashes on purpose"}
     - {case: inspection_mamba2_unfiltered_penalty1000, why: "reviewer Q2, Table 8: does the result depend on the penalty?"}
+    - {case: docking_mamba2_unfiltered_shaping10, why: "reviewer Q2, Table 8: docking without the filter, with a reward for progress"}
+    - {case: docking_mamba2_unfiltered_shaping50, why: "reviewer Q2, Table 8: does the result depend on the progress reward?"}
+    - {case: docking_gru_sac_full, why: "Table 6: had a quarter of the training steps of its rivals"}
+    - {case: cc_mamba2_sac_full, why: "Table 6: had half the training steps of its rivals"}
+    - {case: cc_gru_sac_full, why: "Table 6: had half the training steps of its rivals"}
   optional:
     - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
@@ -315,9 +330,6 @@ retrain:
     - {case: inspection_lstm_sac_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_gru_sac_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: docking_gru_mamba2_settings, why: "same question as docking_lstm_mamba2_settings, for GRU"}
-    - {case: docking_gru_sac_full, why: "Table 6: had a quarter of the training steps of its rivals"}
-    - {case: cc_mamba2_sac_full, why: "Table 6: had half the training steps of its rivals"}
-    - {case: cc_gru_sac_full, why: "Table 6: had half the training steps of its rivals"}
 
 tables:
   main:          # Table 6, tab:coop_uncoop_summary
@@ -327,7 +339,8 @@ tables:
     - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
     - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
   unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter, ...]
-    - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered]}
+    - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered,
+                                           docking_mamba2_unfiltered_shaping10, docking_mamba2_unfiltered_shaping50]}
     - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered,
                                               inspection_mamba2_unfiltered_penalty200, inspection_mamba2_unfiltered_penalty1000]}
     - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered]}

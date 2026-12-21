@@ -93,6 +93,8 @@ def unfiltered_table(paper: Paper) -> tuple[str, str, list[str]]:
             short, long = ("with filter", "ICCBF-QP + meta-RL gains") if i == 0 else ("without filter", "Unfiltered meta-RL")
             if (penalty := paper[name].violation_penalty) is not None:
                 short, long = f"{short}, penalty {penalty:g}", f"{long}, violation penalty {penalty:g}"
+            if (k := paper[name].progress_shaping) is not None:
+                short, long = f"{short}, shaping {k:g}", f"{long}, progress reward {k:g}"
             s = load(paper[name])
             if s is None:
                 missing.append(name)
@@ -111,8 +113,8 @@ def margin_table(paper: Paper) -> tuple[str, str, list[str]]:
     """Table 9. A barrier in other units than the first gets its own value."""
     text, missing = [], []
     tex = [r"\begin{tabular}{@{}l l c c c@{}}", r"\hline",
-           r"\textbf{Task} & \textbf{Margin} & \textbf{Inter-sample viol.\ (\%)} & $\boldsymbol{\min h}$ & "
-           r"\textbf{Fuel} $\boldsymbol{\mu \pm \sigma}$ \\", r"\hline"]
+           (r"\textbf{Task} & \textbf{Margin} & \textbf{Inter-sample viol.\ (\%)} & $\boldsymbol{\min h}$ & "
+           r"\textbf{Fuel} $\boldsymbol{\mu \pm \sigma}$ \\"), r"\hline"]
     for row in paper.tables["margin"]:
         case = paper[row["cases"][0]]
         r = margin.load(case)
