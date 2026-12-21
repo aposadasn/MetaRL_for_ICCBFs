@@ -59,3 +59,26 @@ def test_thrust_noise_is_relative(size):
     assert ratio.std() == pytest.approx(0.05, rel=0.03)
     angle = np.degrees(np.arccos(np.clip(noisy @ u / np.linalg.norm(noisy, axis=1) / size, -1, 1)))
     assert 0.05 < angle.mean() < 0.2  # 0.1 degrees in each direction
+
+
+def crash(penalty):
+    """Thrust straight at the chief until a limit is broken. Returns the last reward and the steps taken."""
+    from metarl_iccbf.inspection.env import InspectionEnv
+    kwargs = {} if penalty is None else {"violation_penalty": penalty}
+    env = InspectionEnv(enable_param_randomisation=True, use_filter=False, **kwargs)
+    env.reset(seed=1)
+    for step in range(1, env.MAX_STEPS + 1):
+        u = -env.state[:3] / np.linalg.norm(env.state[:3])
+        _, reward, terminated, truncated, info = env.step(u)
+        if terminated or truncated:
+            return reward, step, info
+    raise AssertionError("never ended")
+
+
+def test_inspection_violation_penalty():
+    default, steps, _ = crash(None)
+    assert steps < 1224  # it broke a limit; the 200 case below fails if that wasn't what ended it
+    for penalty in (1.0, 200.0):
+        reward, same_steps, _ = crash(penalty)
+        assert same_steps == steps  # the penalty only changes the reward
+        assert reward == pytest.approx(default - (penalty - 1.0))

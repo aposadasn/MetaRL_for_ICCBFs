@@ -254,6 +254,15 @@ cases:
     {task: docking_adv, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false}
   inspection_lstm_unfiltered:
     {task: inspection, network: lstm, algo: ppo, recipe: inspection_lstm_ppo, noise: true, filter: false}
+  # With a violation penalty of 1, the policies above learn to crash within about 8 steps: a normal episode
+  # costs about -55 (worst -159, inspection_mamba2_noise). 200 makes crashing worse than any of those episodes;
+  # 1000 checks that the result doesn't depend on the exact value. Chosen before training, not tuned.
+  inspection_mamba2_unfiltered_penalty200:
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false,
+     violation_penalty: 200.0, note: "violation penalty 200 instead of 1"}
+  inspection_mamba2_unfiltered_penalty1000:
+    {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false,
+     violation_penalty: 1000.0, note: "violation penalty 1000 instead of 1"}
 
   # Optional: the rest of the inspection models, trained with noise.
   inspection_gru_noise:
@@ -295,6 +304,8 @@ retrain:
     - {case: docking_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
     - {case: docking_adv_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
     - {case: inspection_lstm_unfiltered, why: "reviewer Q2: policy without the filter"}
+    - {case: inspection_mamba2_unfiltered_penalty200, why: "reviewer Q2, Table 8: with penalty 1 the policy crashes on purpose"}
+    - {case: inspection_mamba2_unfiltered_penalty1000, why: "reviewer Q2, Table 8: does the result depend on the penalty?"}
   optional:
     - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
@@ -315,9 +326,10 @@ tables:
     - {title: Cooperative inspection, cases: [inspection_lstm_ppo, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_ppo, inspection_mamba2_sac]}
     - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
     - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
-  unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter]
+  unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter, ...]
     - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered]}
-    - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered]}
+    - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered,
+                                              inspection_mamba2_unfiltered_penalty200, inspection_mamba2_unfiltered_penalty1000]}
     - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered]}
   # ./run margin and ./run timing use these cases when none are named.
   # The inspection rows move to inspection_mamba2_noise once that is trained.

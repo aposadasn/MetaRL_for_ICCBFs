@@ -56,6 +56,8 @@ def trainer(case: Case):
         kwargs.update(policy_type={"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network],
                       algo=case.algo, adversarial=case.task.adversarial, enableNoise=case.noise,
                       env_type="iccbf" if case.filter else "unfiltered")
+        if case.violation_penalty is not None:
+            kwargs["violation_penalty"] = case.violation_penalty
     kwargs.update(case.speed or {})
     return fn, kwargs
 
@@ -89,6 +91,11 @@ def check_environment(case: Case, env) -> None:
     for have in set(env.get_attr("fast_margin")) if case.task.family != "cc" else ():
         if have != want:
             wrong.append(f"fast_margin: paper.yaml says {want}, the environment has {have}")
+    if case.task.family == "inspection":  # not in case.environment either, for the same reason
+        want = 1.0 if case.violation_penalty is None else case.violation_penalty
+        for have in set(env.get_attr("violation_penalty")):
+            if have != want:
+                wrong.append(f"violation_penalty: paper.yaml says {want}, the environment has {have}")
     if wrong:
         raise PaperError(f"{case.name}: the environment doesn't match paper.yaml:\n  " + "\n  ".join(wrong))
 
@@ -96,7 +103,9 @@ def check_environment(case: Case, env) -> None:
 def record(case: Case) -> dict:
     """Everything that defines a training. Saved as settings.yaml when it starts."""
     return dict(task=case.task.id, network=case.network, algo=case.algo, noise=case.noise, filter=case.filter,
-                environment=case.environment, **({"speed": case.speed} if case.speed else {}), **case.settings)
+                environment=case.environment, **({"speed": case.speed} if case.speed else {}),
+                **({"violation_penalty": case.violation_penalty} if case.violation_penalty is not None else {}),
+                **case.settings)
 
 
 def problems(case: Case) -> list[str]:

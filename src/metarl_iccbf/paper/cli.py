@@ -41,7 +41,7 @@ def status(paper: Paper) -> None:
             now = "model missing"
         if now in ("training", "stopped early"):
             now += f" {training.progress(c):.0%}"
-        print(f"  {c.name:31}{now:20}{'evaluated' if is_evaluated(c) else 'not evaluated':15}{c.waiting_for and 'needs ' + c.waiting_for or c.note or ''}".rstrip())
+        print(f"  {c.name:42}{now:20}{'evaluated' if is_evaluated(c) else 'not evaluated':15}{c.waiting_for and 'needs ' + c.waiting_for or c.note or ''}".rstrip())
         if done := checks.history(c):
             print(f"      last quick check: {checks.describe(done[-1])}")
     auto.warn(mismatched)

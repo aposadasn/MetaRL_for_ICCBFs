@@ -38,12 +38,16 @@ class InspectionEnv(gym.Env):
         use_margin: bool = True,
         record_intersample: bool = False,
         fast_margin: bool = False,
+        violation_penalty: float = 1.0,
     ):
         """use_filter=False: the policy's thrust is used as it is, with no ICCBF terms, margin or QP.
         use_margin=False: the inter-sample margin is zero and nothing else changes.
         record_intersample=True: self.between describes each sampling period, see intersample.py.
         fast_margin=True: the same margins, compiled (fast_margin.py); they agree to about 14 digits.
+        violation_penalty: subtracted from the reward for each limit broken (the episode then ends).
+            The paper's models used 1. Without the filter that made crashing at once the best strategy.
         """
+        self.violation_penalty = float(violation_penalty)
         if enableCBFtunning and not use_filter:
             raise ValueError("there are no filter gains to tune when use_filter is False")
         self.use_filter = bool(use_filter)
@@ -904,11 +908,11 @@ class InspectionEnv(gym.Env):
         if r_norm <= float(self.R_C + self.R_D):
             terminated = True
             safety_penalty += 1.0
-            reward -= 1.0
+            reward -= self.violation_penalty
         if r_norm > float(self.R_MAX):
             terminated = True
             safety_penalty += 1.0
-            reward -= 1.0
+            reward -= self.violation_penalty
 
         # Sun-avoidance hard check
         rs = self.obs_model.sun_direction(self.state[6])
@@ -922,7 +926,7 @@ class InspectionEnv(gym.Env):
         if h_sun < 0.0:
             terminated = True
             safety_penalty += 1.0
-            reward -= 1.0
+            reward -= self.violation_penalty
 
         # task completion
         if self.inspected.all():

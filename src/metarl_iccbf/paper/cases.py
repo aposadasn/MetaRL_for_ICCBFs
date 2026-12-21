@@ -75,6 +75,9 @@ class Case:
     note: str | None = None
     published: list | None = None
     speed: dict[str, Any] | None = None  # how a new case trains faster (paper.yaml speed); None for originals
+    # Inspection only: reward lost for breaking a limit. None means the environment's 1, as the paper's models.
+    # Not in `environment`, because evaluation doesn't use the reward.
+    violation_penalty: float | None = None
 
     @property
     def label(self) -> str:
@@ -177,6 +180,8 @@ class Paper:
             speed = {"eval_workers": raw["speed"]["eval_workers"][family]}
             if family != "cc":
                 speed["fast_margin"] = raw["speed"]["fast_margin"]
+        if "violation_penalty" in c and task.family != "inspection":
+            raise PaperError(f"{name} in paper.yaml: violation_penalty is only for inspection")
         return Case(name=name, task=task, network=network, algo=algo, settings=settings,
                     original=original, run=c.pop("run", name), speed=speed, **c)
 

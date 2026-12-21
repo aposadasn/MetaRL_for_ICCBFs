@@ -80,26 +80,28 @@ def main_table(paper: Paper) -> tuple[str, str, list[str]]:
 
 
 def unfiltered_table(paper: Paper) -> tuple[str, str, list[str]]:
-    text = [f"{'':18}{'fuel (m/s)':>16}{'safe %':>8}{'compl. %':>10}{'step (ms)':>11}"]
+    text = [f"{'':30}{'fuel (m/s)':>16}{'safe %':>8}{'compl. %':>10}{'step (ms)':>11}"]
     times = timing.load()
     tex = [r"\begin{tabular}{@{}l l c c c c@{}}", r"\hline",
-           r"\textbf{Task} & \textbf{Controller} & $\boldsymbol{\mu \pm \sigma}$ & \textbf{Safe (\%)} & "
-           r"\textbf{Compl.\ (\%)} & \textbf{Step time (ms)} \\", r"\hline"]
+           (r"\textbf{Task} & \textbf{Controller} & $\boldsymbol{\mu \pm \sigma}$ & \textbf{Safe (\%)} & "
+           r"\textbf{Compl.\ (\%)} & \textbf{Step time (ms)} \\"), r"\hline"]
     missing = []
     for block in paper.tables["unfiltered"]:
         text += ["", block["title"]]
-        tex.append(rf"\multirow{{2}}{{*}}{{{block['title']}}}")
-        for name, short, long in zip(block["cases"], ("with filter", "without filter"),
-                                     ("ICCBF-QP + meta-RL gains", "Unfiltered meta-RL")):
+        tex.append(rf"\multirow{{{len(block['cases'])}}}{{*}}{{{block['title']}}}")
+        for i, name in enumerate(block["cases"]):
+            short, long = ("with filter", "ICCBF-QP + meta-RL gains") if i == 0 else ("without filter", "Unfiltered meta-RL")
+            if (penalty := paper[name].violation_penalty) is not None:
+                short, long = f"{short}, penalty {penalty:g}", f"{long}, violation penalty {penalty:g}"
             s = load(paper[name])
             if s is None:
                 missing.append(name)
-                text.append(f"  {short:16}{'not evaluated':>16}")
+                text.append(f"  {short:28}{'not evaluated':>16}")
                 tex.append(rf" & {long} & \tbd & \tbd & \tbd & \tbd \\")
                 continue
             f = s["fuel"]
             ms = sig(times[name]["total"]["mean"]) if name in times else None
-            text.append(f"  {short:16}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{ms or 'not timed':>11}")
+            text.append(f"  {short:28}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{ms or 'not timed':>11}")
             tex.append(rf" & {long} & ${sig(f['mean'])} \pm {sig(f['std'])}$ & {pct(s['safe_pct'])} & {pct(s['completion_pct'])} & {ms or TBD} \\")
         tex.append(r"\hline")
     return "\n".join(text), "\n".join(tex + [r"\end{tabular}"]), missing

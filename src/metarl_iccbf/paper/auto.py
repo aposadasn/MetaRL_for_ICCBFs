@@ -73,7 +73,7 @@ def todo(paper: Paper, optional: bool) -> None:
             step = next_step(case)
             if step in ("running", "continue"):
                 step += f" {training.progress(case):.0%}"
-            print(f"  {case.name:32}{step:15}{r['why']}")
+            print(f"  {case.name:42}{step:15}{r['why']}")
     warn(wanted(paper, True))
     left = [c.name for c in wanted(paper, optional) if next_step(c) != "done"]
     print(f"\n{len(left)} left to train or evaluate{'' if optional else ' (needed only)'}. Start them with ./run auto")

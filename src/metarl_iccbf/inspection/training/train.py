@@ -111,6 +111,7 @@ def _make_env(
     dv_budget_range: tuple = (0.5, 5.0),
     use_filter: bool = True,
     fast_margin: bool = False,
+    violation_penalty: float = 1.0,
 ):
     """Factory that creates one Monitor-wrapped InspectionEnv per subprocess."""
     def _init():
@@ -128,6 +129,7 @@ def _make_env(
             fixed_ic=fixed_ic,
             use_filter=use_filter,
             fast_margin=fast_margin,
+            violation_penalty=violation_penalty,
         )
         env.action_space.seed(seed + rank)
         if morl:
@@ -189,6 +191,7 @@ def train_inspection(
     adversarial: bool = False,
     dv_budget_range: tuple = (0.5, 5.0),
     fast_margin: bool = False,  # compiled margin (fast_margin.py), same results
+    violation_penalty: float = 1.0,  # reward lost when a limit is broken; the paper's models used 1
     eval_workers: int = 0,  # >0: run the evaluation episodes side by side in this many processes
 
     # ---- Network architecture ----
@@ -327,20 +330,21 @@ def train_inspection(
     # --------------------------------------------------
     # Environments
     # --------------------------------------------------
-    env_kwargs = dict(
-        dt=dt,
-        enable_param_randomisation=enable_param_randomisation,
-        enableNoise=enableNoise,
-        enableCBFtunning=enableCBFtunning,
-        dvWeight=dvWeight,
-        adversarial=adversarial,
-        dv_budget_range=dv_budget_range,
-        morl=morl,
-        morl_objective_set=morl_objective_set,
-        fixed_ic=fixed_ic,
-        use_filter=env_type != "unfiltered",
-        fast_margin=fast_margin,
-    )
+    env_kwargs = {
+        "dt": dt,
+        "enable_param_randomisation": enable_param_randomisation,
+        "enableNoise": enableNoise,
+        "enableCBFtunning": enableCBFtunning,
+        "dvWeight": dvWeight,
+        "adversarial": adversarial,
+        "dv_budget_range": dv_budget_range,
+        "morl": morl,
+        "morl_objective_set": morl_objective_set,
+        "fixed_ic": fixed_ic,
+        "use_filter": env_type != "unfiltered",
+        "fast_margin": fast_margin,
+        "violation_penalty": violation_penalty,
+    }
 
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Creating {num_env} environments...", flush=True)
     if num_env > 1:

@@ -103,7 +103,7 @@ def test_original_models_match(paper):
 
 @pytest.mark.parametrize("name", ["cc_mamba2_ppo", "docking_mamba2_ppo", "docking_adv_mamba2_unfiltered",
                                   "inspection_mamba2_ppo", "inspection_mamba2_noise", "inspection_adv_mamba2_noise",
-                                  "inspection_mamba2_unfiltered"])
+                                  "inspection_mamba2_unfiltered", "inspection_mamba2_unfiltered_penalty200"])
 def test_environments_have_the_noise_in_the_yaml(name, paper):
     case = paper[name]
     family, adversarial = case.task.family, case.task.adversarial
@@ -119,7 +119,7 @@ def test_environments_have_the_noise_in_the_yaml(name, paper):
         from metarl_iccbf.inspection.env import InspectionEnv
         env = DummyVecEnv([lambda: InspectionEnv(enable_param_randomisation=True, enableNoise=case.noise, adversarial=adversarial,
                                                  enableCBFtunning=case.filter, use_filter=case.filter,
-                                                 fast_margin=fast)])
+                                                 fast_margin=fast, violation_penalty=case.violation_penalty or 1.0)])
     train.check_environment(case, env)
     key = list(case.task.environment)[-1]
     env.set_attr(key, 2 * case.task.environment[key])
@@ -141,3 +141,21 @@ def test_only_new_cases_train_faster(paper):
         assert kwargs["eval_workers"] == {"cc": 10, "docking": 10, "inspection": 5}[case.task.family]
         assert kwargs.get("fast_margin") is (None if case.task.family == "cc" else True)
         assert train.record(case)["speed"] == case.speed
+
+
+def test_violation_penalty(paper):
+    case = paper["inspection_mamba2_unfiltered_penalty200"]
+    assert train.trainer(case)[1]["violation_penalty"] == 200.0
+    assert train.record(case)["violation_penalty"] == 200.0
+    assert "violation_penalty" not in case.environment  # evaluation doesn't use the reward
+    for name in ("inspection_mamba2_unfiltered", "inspection_mamba2_noise"):  # unchanged, so their runs still match
+        assert "violation_penalty" not in train.trainer(paper[name])[1]
+        assert "violation_penalty" not in train.record(paper[name])
+    from metarl_iccbf.inspection.env import InspectionEnv
+    env = DummyVecEnv([lambda: InspectionEnv(enable_param_randomisation=True, enableNoise=True, use_filter=False,
+                                             fast_margin=True)])
+    with pytest.raises(PaperError, match="violation_penalty: paper.yaml says 200.0, the environment has 1.0"):
+        train.check_environment(case, env)
+    with pytest.raises(PaperError, match="only for inspection"):
+        paper._case("x", {"task": "docking", "network": "mamba2", "algo": "ppo", "recipe": "docking_mamba2_ppo",
+                          "violation_penalty": 5.0}, __import__("yaml").safe_load(paper.path.read_text()))
