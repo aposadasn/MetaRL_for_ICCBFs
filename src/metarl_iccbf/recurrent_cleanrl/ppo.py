@@ -25,7 +25,7 @@ import torch
 from stable_baselines3.common.vec_env import DummyVecEnv, VecEnv
 from torch import nn
 
-from .agent import GRUActorCritic, LSTMActorCritic, Mamba2ActorCritic
+from .agent import GRUActorCritic, LSTMActorCritic, Mamba2ActorCritic, TransformerActorCritic
 from .buffer import RolloutBuffer
 from .eval_workers import EvalWorkers, noise_seeds
 from .progress import Progress
@@ -128,6 +128,12 @@ class RecurrentPPO:
         mamba_d_conv: int = 4,
         mamba_expand: int = 2,
         mamba_headdim: int = 64,
+        # -- Transformer --
+        tf_d_model: int = 64,
+        tf_layers: int = 1,
+        tf_heads: int = 4,
+        tf_ffn: int = 128,
+        tf_window: int = 100,
         # -- Network --
         net_arch: dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
@@ -248,6 +254,8 @@ class RecurrentPPO:
             mamba_d_conv=mamba_d_conv,
             mamba_expand=mamba_expand,
             mamba_headdim=mamba_headdim,
+            **({"tf_d_model": tf_d_model, "tf_layers": tf_layers, "tf_heads": tf_heads, "tf_ffn": tf_ffn,
+                    "tf_window": tf_window} if model_type == "transformer" else {}),
             net_arch=net_arch,
             activation_fn=activation_fn.__name__
             if isinstance(activation_fn, type)
@@ -318,6 +326,25 @@ class RecurrentPPO:
                 obs_dim=obs_dim,
                 act_dim=act_dim,
                 hidden_size=hidden_size,
+                net_arch=net_arch,
+                activation_fn=activation_fn,
+                ortho_init=ortho_init,
+                log_std_init=log_std_init,
+            ).to(self.device)
+        elif model_type == "transformer":
+            if tf_layers * (tf_window - 1) > burn_in:
+                raise ValueError(f"the transformer sees {tf_layers * (tf_window - 1)} steps back, more than burn_in "
+                                 f"{burn_in}: training would see less history than acting")
+            if morl:
+                raise ValueError("the transformer doesn't support MORL")
+            self.agent = TransformerActorCritic(
+                obs_dim=obs_dim,
+                act_dim=act_dim,
+                tf_d_model=tf_d_model,
+                tf_layers=tf_layers,
+                tf_heads=tf_heads,
+                tf_ffn=tf_ffn,
+                tf_window=tf_window,
                 net_arch=net_arch,
                 activation_fn=activation_fn,
                 ortho_init=ortho_init,
@@ -1159,8 +1186,8 @@ class RecurrentPPO:
         s = self._predict_actor_states
         if s is None:
             return 0
-        if self.model_type == "mamba2":
-            # (conv_state, ssm_state): conv_state is (n_envs, conv_dim, d_conv)
+        if self.model_type in ("mamba2", "transformer"):
+            # mamba2: (conv_state, ssm_state); transformer: (inputs, valid); both (n_envs, ...): conv_state is (n_envs, conv_dim, d_conv)
             return s[0].shape[0]
         elif self.model_type == "lstm":
             # (h, c): h is (1, n_envs, hidden_size)

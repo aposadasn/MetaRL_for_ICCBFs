@@ -61,7 +61,7 @@ class EvalConfig:
     ics_path: str
     model_path: str
 
-    policy_type: Literal["MLP", "RNN", "GRU", "LSTM", "MAMBA"] = "MLP"
+    policy_type: Literal["MLP", "RNN", "GRU", "LSTM", "MAMBA", "TRANSFORMER"] = "MLP"
     algo: str = "ppo"
 
     dt: float = 10.0
@@ -173,7 +173,7 @@ def _init_worker(progress_q, cfg: EvalConfig):
     elif cfg.policy_type == "MAMBA":
         from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO
         _MODEL = Mamba2PPO.load(cfg.model_path, device=cfg.device)
-    elif cfg.policy_type in ("GRU", "LSTM"):
+    elif cfg.policy_type in ("GRU", "LSTM", "TRANSFORMER"):
         from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as CustomRNNPPO
         _MODEL = CustomRNNPPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type == "RNN":
@@ -228,7 +228,7 @@ def _evaluate_chunk(args):
     sac = (cfg.algo == "sac")
     recurrent = (cfg.policy_type == "RNN") and not sac
     # These keep their memory inside the model, and clear it when episode_start is True.
-    own_memory = cfg.policy_type in (("MAMBA", "GRU") if cfg.legacy else ("MAMBA", "GRU", "LSTM"))
+    own_memory = cfg.policy_type in (("MAMBA", "GRU", "TRANSFORMER") if cfg.legacy else ("MAMBA", "GRU", "LSTM", "TRANSFORMER"))
     lstm_states = None
     episode_starts = np.ones((1,), dtype=bool)
 

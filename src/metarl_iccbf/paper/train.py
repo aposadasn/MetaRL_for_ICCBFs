@@ -37,6 +37,8 @@ def trainer(case: Case):
     kwargs = {**s, "approx_episode_len": s.pop("episode_len"), "dt": case.task.dt}
     kwargs.pop("episode_len", None)
     family = case.task.family
+    if case.network == "transformer" and (family != "inspection" or case.algo != "ppo"):
+        raise PaperError(f"{case.name}: the transformer is only built for inspection with PPO")
     if family == "cc":
         if not case.filter:
             raise PaperError(f"{case.name}: cruise control can't be trained without the filter")
@@ -55,7 +57,7 @@ def trainer(case: Case):
             kwargs["model_type"] = case.network
     else:
         from metarl_iccbf.inspection.training.train import train_inspection as fn
-        kwargs.update(policy_type={"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network],
+        kwargs.update(policy_type={"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU", "transformer": "TRANSFORMER"}[case.network],
                       algo=case.algo, adversarial=case.task.adversarial, enableNoise=case.noise,
                       env_type="iccbf" if case.filter else "unfiltered")
         if case.violation_penalty is not None:

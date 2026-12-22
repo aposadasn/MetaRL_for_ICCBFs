@@ -1224,3 +1224,199 @@ class LSTMActorCritic(nn.Module):
             out_t, (h, c) = lstm(projected[:, t : t + 1, :], (h, c))
             outputs.append(out_t.squeeze(1))
         return torch.stack(outputs, dim=1)                      # (B, T, hidden)
+
+
+# ---------------------------------------------------------------------------
+# Transformer Actor-Critic
+# ---------------------------------------------------------------------------
+
+class WindowTransformer(nn.Module):
+    """Causal transformer whose every layer attends to the last ``window`` steps of the same episode.
+
+    Positions are given by a learned bias per head and per age (how many steps back a key is), started
+    as ALiBi's recency slopes. Acting keeps each layer's last ``window - 1`` inputs as its memory; training
+    computes the same banded attention over whole sequences, so the two give the same outputs as long as
+    the sequence holds ``layers * (window - 1)`` steps of history before the first one trained on.
+    """
+
+    def __init__(self, d_model: int, layers: int, heads: int, ffn: int, window: int):
+        super().__init__()
+        if d_model % heads:
+            raise ValueError(f"d_model {d_model} isn't divisible by heads {heads}")
+        self.d_model, self.n_layers, self.heads, self.window = d_model, layers, heads, window
+        self.blocks = nn.ModuleList()
+        for _ in range(layers):
+            self.blocks.append(nn.ModuleDict({
+                "ln1": nn.LayerNorm(d_model), "qkv": nn.Linear(d_model, 3 * d_model), "out": nn.Linear(d_model, d_model),
+                "ln2": nn.LayerNorm(d_model), "ffn": nn.Sequential(nn.Linear(d_model, ffn), nn.GELU(), nn.Linear(ffn, d_model)),
+            }))
+        slopes = torch.tensor([2.0 ** (-8.0 * (h + 1) / heads) for h in range(heads)])
+        age = torch.arange(window, dtype=torch.float32)
+        self.age_bias = nn.Parameter((-slopes[:, None] * age[None, :]).repeat(layers, 1, 1))  # (layers, heads, window)
+        self.ln_out = nn.LayerNorm(d_model)
+
+    def memory_shape(self) -> tuple[int, ...]:
+        return (self.n_layers, self.window - 1, self.d_model)
+
+    def _split(self, t: torch.Tensor) -> torch.Tensor:
+        return t.reshape(*t.shape[:-1], self.heads, self.d_model // self.heads)
+
+    def step(self, x: torch.Tensor, memory: torch.Tensor, valid: torch.Tensor):
+        """One step. x: (B, d); memory: (B, layers, window - 1, d); valid: (B, window - 1), 1 where memory is filled."""
+        W, dh = self.window, self.d_model // self.heads
+        keep = torch.cat([valid, torch.ones_like(valid[:, :1])], dim=1) > 0.5        # (B, W), oldest first
+        new_memory = []
+        for i, b in enumerate(self.blocks):
+            inputs = torch.cat([memory[:, i], x[:, None]], dim=1)                     # (B, W, d), oldest first
+            new_memory.append(inputs[:, 1:])
+            q, k, v = b["qkv"](b["ln1"](inputs)).chunk(3, dim=-1)
+            q, k, v = self._split(q[:, -1]), self._split(k), self._split(v)           # (B, H, dh), (B, W, H, dh)
+            logits = torch.einsum("bhd,bwhd->bhw", q, k) / math.sqrt(dh)
+            logits = logits + self.age_bias[i].flip(-1)                               # ages W-1 ... 0
+            logits = logits.masked_fill(~keep[:, None, :], float("-inf"))
+            att = torch.einsum("bhw,bwhd->bhd", logits.softmax(-1), v).reshape(x.shape[0], self.d_model)
+            x = x + b["out"](att)
+            x = x + b["ffn"](b["ln2"](x))
+        new_valid = keep[:, 1:].to(valid.dtype)
+        return self.ln_out(x), torch.stack(new_memory, dim=1), new_valid
+
+    def forward_seq(self, x: torch.Tensor, episode_starts: torch.Tensor) -> torch.Tensor:
+        """Whole sequences. x: (B, L, d); episode_starts: (B, L). Memory starts empty at the first step."""
+        B, L, d = x.shape
+        W, H, dh = self.window, self.heads, self.d_model // self.heads
+        ep = episode_starts.clone()
+        ep[:, 0] = 1.0
+        episode = ep.cumsum(dim=1)                                                    # (B, L)
+        pad = W + (-L) % W                                                            # one empty block, then whole blocks
+        x = torch.cat([x.new_zeros(B, pad, d), x], dim=1)
+        episode = torch.cat([episode.new_full((B, pad), -1.0), episode], dim=1)       # -1: never a valid key
+        n = (x.shape[1] - W) // W                                                     # query blocks
+        # Query at offset a of block j, key at offset c of the 2W-wide window starting at block j - 1: age W + a - c.
+        a = torch.arange(W, device=x.device)[:, None]
+        c = torch.arange(2 * W, device=x.device)[None, :]
+        age = W + a - c                                                               # (W, 2W)
+        in_window = (age >= 0) & (age < W)
+        q_episode = episode[:, W:].reshape(B, n, W, 1)
+        k_episode = episode.unfold(1, 2 * W, W)                                       # (B, n, 2W)
+        allowed = in_window & (q_episode == k_episode[:, :, None, :])                 # (B, n, W, 2W)
+        allowed = allowed | (age == 0)                                                # padding attends to itself
+        for i, b in enumerate(self.blocks):
+            q, k, v = b["qkv"](b["ln1"](x)).chunk(3, dim=-1)
+            q = q[:, W:].reshape(B, n, W, H, dh)
+            k = k.unfold(1, 2 * W, W).permute(0, 1, 3, 2).reshape(B, n, 2 * W, H, dh)
+            v = v.unfold(1, 2 * W, W).permute(0, 1, 3, 2).reshape(B, n, 2 * W, H, dh)
+            logits = torch.einsum("bnahd,bnchd->bnhac", q, k) / math.sqrt(dh)
+            bias = self.age_bias[i][:, age.clamp(0, W - 1)]                           # (H, W, 2W)
+            logits = (logits + bias).masked_fill(~allowed[:, :, None], float("-inf"))
+            att = torch.einsum("bnhac,bnchd->bnahd", logits.softmax(-1), v).reshape(B, n * W, d)
+            y = x[:, W:] + b["out"](att)
+            y = y + b["ffn"](b["ln2"](y))
+            x = torch.cat([x[:, :W], y], dim=1)
+        return self.ln_out(x[:, pad:])
+
+
+class TransformerActorCritic(nn.Module):
+    """Transformer-backed actor-critic with separate actor/critic networks.
+
+    Drop-in replacement for ``Mamba2ActorCritic``: the same interface, projections and MLP heads, with a
+    ``WindowTransformer`` in place of the Mamba2 block. Its memory is ``(inputs, valid)`` per network: each
+    layer's last ``window - 1`` inputs and which of them belong to the current episode.
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        act_dim: int,
+        *,
+        tf_d_model: int = 64,
+        tf_layers: int = 1,
+        tf_heads: int = 4,
+        tf_ffn: int = 128,
+        tf_window: int = 100,
+        net_arch: dict[str, list[int]] | None = None,
+        activation_fn: type[nn.Module] = nn.Tanh,
+        ortho_init: bool = True,
+        log_std_init: float = -1.6094,
+    ):
+        super().__init__()
+        if net_arch is None:
+            net_arch = {"pi": [64, 64, 64], "vf": [64, 64, 64]}
+        self.obs_dim, self.act_dim = obs_dim, act_dim
+        self.proj_actor = nn.Linear(obs_dim, tf_d_model)
+        self.proj_critic = nn.Linear(obs_dim, tf_d_model)
+        self.tf_actor = WindowTransformer(tf_d_model, tf_layers, tf_heads, tf_ffn, tf_window)
+        self.tf_critic = WindowTransformer(tf_d_model, tf_layers, tf_heads, tf_ffn, tf_window)
+        self.mlp_actor = _build_mlp(tf_d_model, net_arch["pi"], activation_fn)
+        self.mlp_critic = _build_mlp(tf_d_model, net_arch["vf"], activation_fn)
+        pi_out_dim = net_arch["pi"][-1] if net_arch["pi"] else tf_d_model
+        vf_out_dim = net_arch["vf"][-1] if net_arch["vf"] else tf_d_model
+        self.action_mean = nn.Linear(pi_out_dim, act_dim)
+        self.value_head = nn.Linear(vf_out_dim, 1)
+        self.log_std = nn.Parameter(torch.full((act_dim,), log_std_init))
+        if ortho_init:  # the same as Mamba2ActorCritic; the transformer keeps PyTorch's defaults
+            gain = math.sqrt(2.0)
+            for m in [self.proj_actor, self.proj_critic]:
+                _ortho_init(m, gain=1.0)
+            for m in self.mlp_actor.modules():
+                _ortho_init(m, gain=gain)
+            for m in self.mlp_critic.modules():
+                _ortho_init(m, gain=gain)
+            _ortho_init(self.action_mean, gain=0.01)
+            _ortho_init(self.value_head, gain=1.0)
+
+    def initial_states(self, n_envs: int, device: torch.device):
+        def empty(tf: WindowTransformer):
+            return (torch.zeros(n_envs, *tf.memory_shape(), device=device),
+                    torch.zeros(n_envs, tf.window - 1, device=device))
+        return empty(self.tf_actor), empty(self.tf_critic)
+
+    @staticmethod
+    def zero_env_states(states: tuple[torch.Tensor, torch.Tensor], env_idx: int) -> None:
+        states[0][env_idx].zero_()
+        states[1][env_idx].zero_()
+
+    @staticmethod
+    def _reset_states(states, episode_starts):
+        keep = 1.0 - episode_starts
+        return states[0] * keep.view(-1, 1, 1, 1), states[1] * keep.view(-1, 1)
+
+    def _actor(self, obs, states, episode_starts):
+        out, *states = self.tf_actor.step(self.proj_actor(obs), *self._reset_states(states, episode_starts))
+        return self.action_mean(self.mlp_actor(out)), tuple(states)
+
+    def _critic(self, obs, states, episode_starts):
+        out, *states = self.tf_critic.step(self.proj_critic(obs), *self._reset_states(states, episode_starts))
+        return self.value_head(self.mlp_critic(out)).squeeze(-1), tuple(states)
+
+    def step(self, obs, actor_states, critic_states, episode_starts, w=None):
+        mean, actor_states = self._actor(obs, actor_states, episode_starts)
+        std = self.log_std.clamp(min=-4.0).exp().expand_as(mean)
+        dist = Normal(mean, std)
+        action = dist.sample()
+        log_prob = dist.log_prob(action).sum(dim=-1)
+        value, critic_states = self._critic(obs, critic_states, episode_starts)
+        return action, value, log_prob, actor_states, critic_states
+
+    def deterministic_step(self, obs, actor_states, critic_states, episode_starts, w=None):
+        action, actor_states = self._actor(obs, actor_states, episode_starts)
+        _, critic_states = self._critic(obs, critic_states, episode_starts)
+        return action, actor_states, critic_states
+
+    def get_value(self, obs, critic_states, episode_starts, w=None):
+        return self._critic(obs, critic_states, episode_starts)
+
+    def evaluate_actions(self, obs, actions, episode_starts, context_obs=None, context_episode_starts=None,
+                         w=None, context_w=None):
+        if context_obs is not None:
+            K = context_obs.shape[1]
+            obs = torch.cat([context_obs, obs], dim=1)
+            episode_starts = torch.cat([context_episode_starts, episode_starts], dim=1)
+        else:
+            K = 0
+        a_out = self.tf_actor.forward_seq(self.proj_actor(obs), episode_starts)[:, K:]
+        mean = self.action_mean(self.mlp_actor(a_out))
+        std = self.log_std.clamp(min=-4.0).exp().expand_as(mean)
+        dist = Normal(mean, std)
+        c_out = self.tf_critic.forward_seq(self.proj_critic(obs), episode_starts)[:, K:]
+        values = self.value_head(self.mlp_critic(c_out)).squeeze(-1)
+        return values, dist.log_prob(actions).sum(dim=-1), dist.entropy().sum(dim=-1)

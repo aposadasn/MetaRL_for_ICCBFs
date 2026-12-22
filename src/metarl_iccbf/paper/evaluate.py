@@ -96,8 +96,8 @@ def only_one(case: Case, margin: bool | None = None):
 def evaluator(case: Case, model: Path, bank: Path, out: Path, workers: int, legacy: bool = False,
               margin: bool | None = None) -> tuple:
     """The task's evaluation module, and its settings for this case."""
-    policy = {"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU"}[case.network]
-    device = "cuda" if case.network == "mamba2" else "cpu"
+    policy = {"mamba2": "MAMBA", "lstm": "LSTM", "gru": "GRU", "transformer": "TRANSFORMER"}[case.network]
+    device = "cuda" if case.network in ("mamba2", "transformer") else "cpu"
     common = {"ics_path": str(bank), "model_path": str(model), "policy_type": policy, "algo": case.algo, "device": device,
                   "dt": case.task.dt, "TOF": case.task.tof, "n_workers": workers, "n_chunks": max(32, workers),
                   "out_dir": str(out), "out_mat": "episodes.mat", "expected": case.environment, "legacy": legacy,

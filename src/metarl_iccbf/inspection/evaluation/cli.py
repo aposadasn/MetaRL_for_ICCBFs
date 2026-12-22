@@ -38,7 +38,7 @@ def main():
     )
     parser.add_argument(
         "--policy-type",
-        choices=["MLP", "RNN", "GRU", "LSTM", "MAMBA"],
+        choices=["MLP", "RNN", "GRU", "LSTM", "MAMBA", "TRANSFORMER"],
         default="MLP",
         help="Policy architecture (default: MLP)",
     )
@@ -93,7 +93,7 @@ def main():
         if args.ics_path is None:
             parser.error("--ics-path is required when using --parallel")
 
-        device = args.device or ("cuda" if args.policy_type == "MAMBA" else "cpu")
+        device = args.device or ("cuda" if args.policy_type in ("MAMBA", "TRANSFORMER") else "cpu")
         out_mat = args.out_mat or _auto_mat_name(args.model_path, "parallel")
 
         cfg = EvalConfig(

@@ -164,7 +164,7 @@ def _make_env(
 def train_inspection(
     *,
     # ---- Policy / environment selection ----
-    policy_type: Literal["MLP", "RNN", "GRU", "MAMBA", "LSTM"] = "RNN",
+    policy_type: Literal["MLP", "RNN", "GRU", "MAMBA", "LSTM", "TRANSFORMER"] = "RNN",
     algo: Literal["ppo", "sac"] = "ppo",
     env_type: Literal["iccbf", "rl_only", "unfiltered"] = "iccbf",  # rl_only still filters, with fixed gains
 
@@ -214,6 +214,13 @@ def train_inspection(
     mamba_d_conv: int = _CFG.mamba_d_conv,
     mamba_expand: int = _CFG.mamba_expand,
     mamba_headdim: int = _CFG.mamba_headdim,
+
+    # ---- Transformer parameters (only used when policy_type="TRANSFORMER"; trained like MAMBA) ----
+    tf_d_model: int = 64,
+    tf_layers: int = 1,
+    tf_heads: int = 4,
+    tf_ffn: int = 128,
+    tf_window: int = 100,
 
     # ---- Burn-in ----
     burn_in: int | None = None,
@@ -401,6 +408,8 @@ def train_inspection(
             method_tag = "Mamba2TunedICCBF"
         elif policy_type == "GRU":
             method_tag = "GRUTunedICCBF"
+        elif policy_type == "TRANSFORMER":
+            method_tag = "TransformerTunedICCBF"
         elif policy_type == "RNN":
             method_tag = "RNNTunedICCBF"
         elif policy_type == "LSTM":
@@ -422,27 +431,27 @@ def train_inspection(
     if algo == "sac":
         from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
 
-        sac_kwargs = dict(
-            env=train_env,
-            model_type={"MAMBA": "mamba2", "GRU": "gru", "LSTM": "lstm"}[policy_type],
-            net_arch=dict(pi=[nodes] * layers, qf=[nodes] * layers),
-            activation_fn=nn.ReLU,
-            learning_rate=lr_schedule,
-            gamma=gamma,
-            tau=tau,
-            ent_coef=ent_coef,
-            target_entropy=target_entropy,
-            ent_coef_min=ent_coef_min,
-            buffer_size=buffer_size,
-            chunk_len=chunk_len,
-            burn_in=burn_in,
-            batch_size=batch_size,
-            learning_starts=learning_starts,
-            train_freq=train_freq,
-            gradient_steps=gradient_steps,
-            seed=seed,
-            verbose=1,
-        )
+        sac_kwargs = {
+            "env": train_env,
+            "model_type": {"MAMBA": "mamba2", "GRU": "gru", "LSTM": "lstm"}[policy_type],
+            "net_arch": {"pi": [nodes] * layers, "qf": [nodes] * layers},
+            "activation_fn": nn.ReLU,
+            "learning_rate": lr_schedule,
+            "gamma": gamma,
+            "tau": tau,
+            "ent_coef": ent_coef,
+            "target_entropy": target_entropy,
+            "ent_coef_min": ent_coef_min,
+            "buffer_size": buffer_size,
+            "chunk_len": chunk_len,
+            "burn_in": burn_in,
+            "batch_size": batch_size,
+            "learning_starts": learning_starts,
+            "train_freq": train_freq,
+            "gradient_steps": gradient_steps,
+            "seed": seed,
+            "verbose": 1,
+        }
 
         if policy_type in ("GRU", "LSTM"):
             sac_kwargs["hidden_size"] = hidden_size
@@ -494,6 +503,37 @@ def train_inspection(
             verbose=1,
         )
 
+    elif policy_type == "TRANSFORMER":
+        from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as CleanRLRecurrentPPO
+
+        # Everything but the network is as in the MAMBA branch above, so the two can be compared.
+        model = CleanRLRecurrentPPO(
+            train_env,
+            model_type="transformer",
+            tf_d_model=tf_d_model,
+            tf_layers=tf_layers,
+            tf_heads=tf_heads,
+            tf_ffn=tf_ffn,
+            tf_window=tf_window,
+            net_arch={"pi": [nodes] * layers, "vf": [nodes] * layers},
+            activation_fn=nn.Tanh,
+            learning_rate=lr_schedule,
+            gamma=gamma,
+            gae_lambda=gae_lambda,
+            clip_range=clip_range,
+            ent_coef=ent_coef,
+            target_kl=target_kl,
+            n_steps=n_steps,
+            n_epochs=n_epochs,
+            batch_size=batch_size,
+            normalize_advantage=True,
+            burn_in=burn_in,
+            seed=seed,
+            ortho_init=True,
+            log_std_init=std_log,
+            verbose=1,
+        )
+
     elif policy_type == "GRU":
         from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as GRUPPO
 
@@ -532,12 +572,12 @@ def train_inspection(
         )
 
     elif policy_type == "RNN":
-        lstm_kwargs = dict(
-            lstm_hidden_size=lstm_hidden_size,
-            n_lstm_layers=n_lstm_layers,
-            shared_lstm=shared_lstm,
-            enable_critic_lstm=enable_critic_lstm,
-        )
+        lstm_kwargs = {
+            "lstm_hidden_size": lstm_hidden_size,
+            "n_lstm_layers": n_lstm_layers,
+            "shared_lstm": shared_lstm,
+            "enable_critic_lstm": enable_critic_lstm,
+        }
         policy_kwargs = {**base_policy_kwargs, **lstm_kwargs}
 
         model = RecurrentPPO(
@@ -633,7 +673,7 @@ def train_inspection(
             model = Mamba2PPO.load(
                 model_path, env=train_env,
             )
-        elif policy_type in ("GRU", "LSTM"):
+        elif policy_type in ("GRU", "LSTM", "TRANSFORMER"):
             from metarl_iccbf.recurrent_cleanrl.ppo import RecurrentPPO as CleanRLRecurrentPPO
             model = CleanRLRecurrentPPO.load(
                 model_path, env=train_env,
@@ -749,7 +789,7 @@ def train_inspection(
                 tb_log_name=training_name,
                 progress_bar=True,
             )
-        elif policy_type in ("MAMBA", "GRU", "LSTM"):
+        elif policy_type in ("MAMBA", "GRU", "LSTM", "TRANSFORMER"):
             # Mamba2PPO / GRU / LSTM RecurrentPPO (CleanRL) have their own learn() with built-in eval
             wandb_run = None
             if wandb_project is not None:

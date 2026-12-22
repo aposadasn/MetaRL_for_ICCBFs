@@ -129,6 +129,9 @@ networks:
     mamba2: {mamba_d_model: 64, mamba_d_state: 32, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 64}
     lstm: {hidden_size: 256}
     gru: {hidden_size: 256}
+    # One block like Mamba2's, about as many weights (34k against 30k). It looks 99 steps back, within
+    # burn_in (100), so training sees the same history as acting.
+    transformer: {tf_d_model: 64, tf_layers: 1, tf_heads: 4, tf_ffn: 128, tf_window: 100}
   inspection_adv: *inspection_networks
 
 cases:
@@ -258,6 +261,9 @@ cases:
   docking_mamba2_unfiltered_shaping50:
     {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
      progress_shaping: 50.0, note: "progress reward 50"}
+  docking_adv_mamba2_unfiltered_shaping50:
+    {task: docking_adv, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, filter: false,
+     progress_shaping: 50.0, note: "progress reward 50, as docking_mamba2_unfiltered_shaping50"}
   docking_lstm_unfiltered:
     {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, filter: false}
   docking_adv_lstm_unfiltered:
@@ -273,6 +279,11 @@ cases:
   inspection_mamba2_unfiltered_penalty1000:
     {task: inspection, network: mamba2, algo: ppo, recipe: inspection_ppo, noise: true, filter: false,
      violation_penalty: 1000.0, note: "violation penalty 1000 instead of 1"}
+
+  # A reviewer asked about transformers: the same training as inspection_adv_mamba2_ppo, with a transformer.
+  inspection_adv_transformer_ppo:
+    {task: inspection_adv, network: transformer, algo: ppo, recipe: inspection_ppo,
+     change: {learning_rate: 1.0e-4, target_kl: 0.05}, note: "a transformer in place of Mamba2"}
 
   # Optional: the rest of the inspection models, trained with noise.
   inspection_gru_noise:
@@ -321,6 +332,8 @@ retrain:
     - {case: docking_gru_sac_full, why: "Table 6: had a quarter of the training steps of its rivals"}
     - {case: cc_mamba2_sac_full, why: "Table 6: had half the training steps of its rivals"}
     - {case: cc_gru_sac_full, why: "Table 6: had half the training steps of its rivals"}
+    - {case: docking_adv_mamba2_unfiltered_shaping50, why: "reviewer Q2, Table 8: adversarial docking without the filter, with a reward for progress"}
+    - {case: inspection_adv_transformer_ppo, why: "a reviewer asked how a transformer compares with Mamba2"}
   optional:
     - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
@@ -343,7 +356,8 @@ tables:
                                            docking_mamba2_unfiltered_shaping10, docking_mamba2_unfiltered_shaping50]}
     - {title: Cooperative inspection, cases: [inspection_mamba2_noise, inspection_mamba2_unfiltered,
                                               inspection_mamba2_unfiltered_penalty200, inspection_mamba2_unfiltered_penalty1000]}
-    - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered]}
+    - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered,
+                                           docking_adv_mamba2_unfiltered_shaping50]}
   # ./run margin and ./run timing use these cases when none are named.
   # The inspection rows move to inspection_mamba2_noise once that is trained.
   margin:        # Table 9, tab:margin_ablation

@@ -29,10 +29,11 @@ NETWORK = {
     "mamba2": {"mamba_d_model", "mamba_d_state", "mamba_d_conv", "mamba_expand", "mamba_headdim"},
     "lstm": {"hidden_size"},
     "gru": {"hidden_size"},
+    "transformer": {"tf_d_model", "tf_layers", "tf_heads", "tf_ffn", "tf_window"},
 }
 # Not saved in checkpoints, so they can't be checked against an old model.
 NOT_IN_CHECKPOINT = {"seed", "num_env", "total_episodes", "episode_len", "learning_rate", "lr_type"}
-NETWORK_LABEL = {"mamba2": "Mamba2", "lstm": "LSTM", "gru": "GRU"}
+NETWORK_LABEL = {"mamba2": "Mamba2", "lstm": "LSTM", "gru": "GRU", "transformer": "Transformer"}
 
 
 class PaperError(Exception):
