@@ -346,11 +346,15 @@ retrain:
 
 tables:
   main:          # Table 6, tab:coop_uncoop_summary
-    - {title: Cruise control, cases: [cc_lstm_ppo, cc_lstm_sac, cc_gru_ppo, cc_gru_sac, cc_mamba2_ppo, cc_mamba2_sac]}
-    - {title: Cooperative docking, cases: [docking_lstm_ppo, docking_lstm_sac, docking_gru_ppo, docking_gru_sac, docking_mamba2_ppo, docking_mamba2_sac]}
-    - {title: Cooperative inspection, cases: [inspection_lstm_ppo, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_ppo, inspection_mamba2_sac]}
+    # GRU-SAC and Mamba2-SAC (cruise control) and GRU-SAC (docking): the full-length runs. The originals had a half
+    # or a quarter of the training steps of their rivals.
+    - {title: Cruise control, cases: [cc_lstm_ppo, cc_lstm_sac, cc_gru_ppo, cc_gru_sac_full, cc_mamba2_ppo, cc_mamba2_sac_full]}
+    - {title: Cooperative docking, cases: [docking_lstm_ppo, docking_lstm_sac, docking_gru_ppo, docking_gru_sac_full, docking_mamba2_ppo, docking_mamba2_sac]}
+    # Mamba2-PPO and LSTM-PPO: the models trained with the noise the paper describes (Eq. 27). The others weren't retrained:
+    # the two that were barely changed (inspection_mamba2_ppo, inspection_lstm_ppo).
+    - {title: Cooperative inspection, cases: [inspection_lstm_noise, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_noise, inspection_mamba2_sac]}
     - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
-    - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
+    - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
   unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter, ...]
     - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered,
                                            docking_mamba2_unfiltered_shaping10, docking_mamba2_unfiltered_shaping50]}
@@ -359,25 +363,24 @@ tables:
     - {title: Adversarial docking, cases: [docking_adv_mamba2_ppo, docking_adv_mamba2_unfiltered,
                                            docking_adv_mamba2_unfiltered_shaping50]}
   # ./run margin and ./run timing use these cases when none are named.
-  # The inspection rows move to inspection_mamba2_noise once that is trained.
   margin:        # Table 9, tab:margin_ablation
     - {title: Cruise control, cases: [cc_mamba2_ppo]}
     - {title: Cooperative docking, cases: [docking_mamba2_ppo]}
-    - {title: Cooperative inspection, cases: [inspection_mamba2_ppo]}
+    - {title: Cooperative inspection, cases: [inspection_mamba2_noise]}
   timing:        # Table 10, tab:full_step_time
     - {title: Cruise control, cases: [cc_mamba2_ppo]}
     - {title: Docking, cases: [docking_mamba2_ppo]}
-    - {title: Inspection, cases: [inspection_mamba2_ppo]}
+    - {title: Inspection, cases: [inspection_mamba2_noise]}
 
 # File names are the ones paper.tex loads.
 figures:
-  meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, inspection_lstm_ppo, inspection_gru_ppo, inspection_mamba2_ppo]}
+  meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
   meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
   cc_all_ppo_main.png: {plot: rollouts, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo]}
-  cc_all_sac_main.png: {plot: rollouts, cases: [cc_lstm_sac, cc_gru_sac, cc_mamba2_sac]}
+  cc_all_sac_main.png: {plot: rollouts, cases: [cc_lstm_sac, cc_gru_sac_full, cc_mamba2_sac_full]}
   docking_all_ppo_grid.png: {plot: rollouts, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo]}
-  docking_all_sac_grid.png: {plot: rollouts, cases: [docking_lstm_sac, docking_gru_sac, docking_mamba2_sac]}
+  docking_all_sac_grid.png: {plot: rollouts, cases: [docking_lstm_sac, docking_gru_sac_full, docking_mamba2_sac]}
   docking_all_adversarial_ppo_grid.png: {plot: rollouts, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
-  inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_ppo, inspection_gru_ppo, inspection_mamba2_ppo]}
+  inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
   inspection_all_sac_main.png: {plot: rollouts, cases: [inspection_lstm_sac, inspection_gru_sac, inspection_mamba2_sac]}
   inspection_all_adversarial_ppo_main.png: {plot: rollouts, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
