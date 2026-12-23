@@ -375,7 +375,7 @@ tables:
 # File names are the ones paper.tex loads.
 figures:
   meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
-  meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
+  meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
   cc_all_ppo_main.png: {plot: rollouts, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo]}
   cc_all_sac_main.png: {plot: rollouts, cases: [cc_lstm_sac, cc_gru_sac_full, cc_mamba2_sac_full]}
   docking_all_ppo_grid.png: {plot: rollouts, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo]}
@@ -383,4 +383,4 @@ figures:
   docking_all_adversarial_ppo_grid.png: {plot: rollouts, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
   inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
   inspection_all_sac_main.png: {plot: rollouts, cases: [inspection_lstm_sac, inspection_gru_sac, inspection_mamba2_sac]}
-  inspection_all_adversarial_ppo_main.png: {plot: rollouts, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo]}
+  inspection_all_adversarial_ppo_main.png: {plot: rollouts, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}

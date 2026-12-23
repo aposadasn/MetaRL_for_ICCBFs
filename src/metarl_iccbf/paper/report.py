@@ -23,7 +23,10 @@ def sig(x: float, n: int = 3) -> str:
     if x == 0:
         return "0.00"
     s = f"{x:#.{n}g}"
-    return f"{float(s):.0f}" if "e" in s else s.rstrip(".")
+    if "e" in s:
+        # Large: 12345 -> 12345. Small: 0.02 -> 0.0200 -> 0.02 (trailing zeros below 0.1 only add noise).
+        return f"{float(s):.0f}" if abs(x) >= 1 else f"{float(s):g}"
+    return s.rstrip(".") if abs(x) >= 0.1 else s.rstrip("0").rstrip(".")
 
 
 def pct(x: float | None) -> str:
@@ -34,15 +37,25 @@ def bold(text: str, yes: bool) -> str:
     return rf"\mathbf{{{text}}}" if yes else text
 
 
-def published_text(case: Case) -> str:
-    if not case.published:
+def published_text(case: Case, paper: Paper | None = None) -> str:
+    """The paper's row for this case. A new case that took an original's place shows the original's row."""
+    published, after = case.published, ""
+    if not published and paper is not None:
+        same = [c for c in paper.cases.values() if c.original and c.published and c.task == case.task
+                and (c.network, c.algo) == (case.network, case.algo)]
+        if len(same) == 1:
+            published, after = same[0].published, " (original model)"
+    if not published:
         return ""
-    mean, std, safe, done = case.published
-    return f"{mean:g} ± {std:g}, {safe:g}, {'--' if done is None else f'{done:g}'}"
+    mean, std, safe, done = published
+    return f"{mean:g} ± {std:g}, {safe:g}, {'--' if done is None else f'{done:g}'}{after}"
+
+
+LABEL = 17  # width of the model column: "Transformer+PPO" and two spaces
 
 
 def main_table(paper: Paper) -> tuple[str, str, list[str]]:
-    text = [f"{'':14}{'fuel':>16}  {'[Q1, Q2, Q3]':24}{'safe %':>8}{'compl. %':>10}{'full cov. %':>13}   paper says (fuel, safe, compl.)"]
+    text = [f"{'':{LABEL + 2}}{'fuel':>16}  {'[Q1, Q2, Q3]':24}{'safe %':>8}{'compl. %':>10}{'full cov. %':>13}   paper says (fuel, safe, compl.)"]
     tex = [r"\begin{tabular}{@{}l l r c c c@{}}", r"\hline",
            r"\textbf{Task} & \textbf{Case} & $\boldsymbol{\mu \pm \sigma}$ & $\boldsymbol{[Q_1,\,Q_2,\,Q_3]}$ & "
            r"\textbf{Safe (\%)} & \textbf{Compl.\ (\%)} \\", r"\hline"]
@@ -60,15 +73,15 @@ def main_table(paper: Paper) -> tuple[str, str, list[str]]:
             s = found[c.name]
             if s is None:
                 missing.append(c.name)
-                text.append(f"  {c.label:12}{'not evaluated':>16}{'':45}        {published_text(c)}")
+                text.append(f"  {c.label:{LABEL}}{'not evaluated':>16}{'':55}   {published_text(c, paper)}")
                 tex.append(rf"& {c.label} & \tbd & \tbd & \tbd & \tbd \\")
                 continue
             f = s["fuel"]
             best = lambda k: float(sig(f[k])) == low[k]
             top = lambda k: s[k] is not None and float(sig(s[k])) == high[k]
             quartiles = f"[{sig(f['q1'])}, {sig(f['q2'])}, {sig(f['q3'])}]"
-            text.append(f"  {c.label:12}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}  {quartiles:24}"
-                        f"{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{pct(s['full_coverage_pct']):>13}   {published_text(c)}")
+            text.append(f"  {c.label:{LABEL}}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}  {quartiles:24}"
+                        f"{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{pct(s['full_coverage_pct']):>13}   {published_text(c, paper)}")
             mean = bold(rf"{sig(f['mean'])} \pm {sig(f['std'])}", best("mean"))
             qs = r",\,".join(bold(sig(f[k]), best(k)) for k in ("q1", "q2", "q3"))
             compl = "--" if s["completion_pct"] is None else f"${bold(pct(s['completion_pct']), top('completion_pct'))}$"
@@ -169,7 +182,8 @@ def scatter(cases: list[Case], out: Path) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    colors = {"lstm": "#257de0", "gru": "#f47230", "mamba2": "#00b894"}
+    # Fixed order, so a network keeps its colour in every figure. Each point is also named.
+    colors = {"lstm": "#257de0", "gru": "#f47230", "mamba2": "#00b894", "transformer": "#f2a600"}
     markers = {"cc": ("^", "Cruise control (fuel saved relative to the worst model)"),
                "docking": ("o", "Docking (docked)"), "inspection": ("s", "Inspection (surface seen)")}
     ink, muted = "#191919", "#666666"
@@ -214,7 +228,8 @@ def scatter(cases: list[Case], out: Path) -> None:
     ax.set_axisbelow(True)
     families = [f for f in markers if any(c.task.family == f for c in cases)]
     handles = [Line2D([], [], ls="", marker=markers[f][0], color=muted, ms=8, label=markers[f][1]) for f in families]
-    handles += [Line2D([], [], ls="", marker="o", color=colors[n], ms=8, label=f"{NETWORK_LABEL[n]}+PPO") for n in colors]
+    handles += [Line2D([], [], ls="", marker="o", color=colors[n], ms=8, label=f"{NETWORK_LABEL[n]}+PPO") for n in colors
+                if any(c.network == n for c in cases)]
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.54, 0.0), ncol=2, frameon=False, fontsize=9, labelcolor=ink)
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     plt.close(fig)
