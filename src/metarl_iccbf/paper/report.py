@@ -182,10 +182,10 @@ def scatter(cases: list[Case], out: Path) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    # Fixed order, so a network keeps its colour in every figure. Each point is also named.
+    # Fixed order, so a network keeps its colour in every figure. Each point is named on the plot.
     colors = {"lstm": "#257de0", "gru": "#f47230", "mamba2": "#00b894", "transformer": "#f2a600"}
     markers = {"cc": ("^", "Cruise control (fuel saved relative to the worst model)"),
-               "docking": ("o", "Docking (docked)"), "inspection": ("s", "Inspection (surface seen)")}
+               "docking": ("o", "Docking (docking-success rate)"), "inspection": ("s", "Inspection (surface coverage)")}
     ink, muted = "#191919", "#666666"
     points = []
     fuels = [load(c)["fuel"]["mean"] for c in cases if c.task.family == "cc"]
@@ -196,27 +196,46 @@ def scatter(cases: list[Case], out: Path) -> None:
             x = 100 * (max(fuels) - s["fuel"]["mean"]) / ((max(fuels) - min(fuels)) or 1.0)
         points.append((c, x, s["safe_pct"]))
 
+    from matplotlib.transforms import ScaledTranslation
+
     fig, ax = plt.subplots(figsize=(6.5, 5.2), dpi=300, facecolor="white")
-    for c, x, y in points:
-        ax.scatter(x, y, marker=markers[c.task.family][0], s=95, color=colors[c.network], edgecolors="white",
-                   linewidths=1.2, zorder=3, clip_on=False)
-    # Label each point, moving a label up or down when another is already there.
+    dots = [ax.scatter(x, y, marker=markers[c.task.family][0], s=95, color=colors[c.network], edgecolors="white",
+                       linewidths=1.2, zorder=3, clip_on=False) for c, x, y in points]
     fig.canvas.draw()
     per_point = fig.dpi / 72
-    spots = [(c.name, *ax.transData.transform((x, y))) for c, x, y in points]
-    marks = [(n, x - 6 * per_point, y - 6 * per_point, x + 6 * per_point, y + 6 * per_point) for n, x, y in spots]
+    # Points that would cover each other are pushed apart sideways, half each way and only as far as needed
+    # (gap pt between centres), so every one shows. Only the drawing moves, by at most a marker's width.
+    gap = 11 * per_point
+    start = [ax.transData.transform((x, y)) for _, x, y in points]
+    px = [p[0] for p in start]
+    for _ in range(50):
+        for i in range(len(points)):
+            for j in range(i + 1, len(points)):
+                if abs(start[i][1] - start[j][1]) < gap and abs(px[i] - px[j]) < gap:
+                    push = (gap - abs(px[i] - px[j])) / 2
+                    side = 1 if px[j] >= px[i] else -1
+                    px[i] -= side * push
+                    px[j] += side * push
+    where = {}
+    for (c, _, _), dot, (x0, y0), x1 in zip(points, dots, start, px):
+        shifted = ax.transData + ScaledTranslation((x1 - x0) / fig.dpi, 0, fig.dpi_scale_trans)
+        dot.set_offset_transform(shifted)
+        where[c.name] = (shifted, x1, y0)
+    # Label each point, moving a label up or down when another is already there.
+    marks = [(n, x - 6 * per_point, y - 6 * per_point, x + 6 * per_point, y + 6 * per_point) for n, (_, x, y) in where.items()]
     taken = []
     for c, x, y in sorted(points, key=lambda p: (-p[2], p[1])):
-        px, py = ax.transData.transform((x, y))
+        shifted, px, py = where[c.name]
         right = px < ax.bbox.x0 + 0.8 * ax.bbox.width
+        width = (5.5 * len(NETWORK_LABEL[c.network]) + 4) * (1 if right else -1)
         for step in (0, 1, -1, 2, -2, 3, -3, 4, -4, 5):
             ly = py + step * 12 * per_point
             lx = px + (9 if right else -9) * per_point
-            box = (min(lx, lx + (40 if right else -40) * per_point), ly - 5 * per_point, max(lx, lx + (40 if right else -40) * per_point), ly + 5 * per_point)
+            box = (min(lx, lx + width * per_point), ly - 5 * per_point, max(lx, lx + width * per_point), ly + 5 * per_point)
             if all(box[2] < t[0] or box[0] > t[2] or box[3] < t[1] or box[1] > t[3] for t in taken + [m[1:] for m in marks if m[0] != c.name]):
                 break
         taken.append(box)
-        ax.annotate(NETWORK_LABEL[c.network], (x, y), xytext=(9 if right else -9, step * 12), textcoords="offset points",
+        ax.annotate(NETWORK_LABEL[c.network], (x, y), xycoords=shifted, xytext=(9 if right else -9, step * 12), textcoords="offset points",
                     ha="left" if right else "right", va="center", fontsize=9, color=ink, zorder=4,
                     arrowprops=dict(arrowstyle="-", color="#b5b5b5", lw=0.6, shrinkA=0, shrinkB=4) if step else None)
     ax.set_xlabel("Task completion (%)", color=ink)
@@ -228,9 +247,9 @@ def scatter(cases: list[Case], out: Path) -> None:
     ax.set_axisbelow(True)
     families = [f for f in markers if any(c.task.family == f for c in cases)]
     handles = [Line2D([], [], ls="", marker=markers[f][0], color=muted, ms=8, label=markers[f][1]) for f in families]
-    handles += [Line2D([], [], ls="", marker="o", color=colors[n], ms=8, label=f"{NETWORK_LABEL[n]}+PPO") for n in colors
-                if any(c.network == n for c in cases)]
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.54, 0.0), ncol=2, frameon=False, fontsize=9, labelcolor=ink)
+    # The networks are named next to each point, so the legend only explains the marker shapes.
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.54, 0.0), ncol=1, frameon=False, fontsize=9,
+               labelcolor=ink)
     fig.savefig(out, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
