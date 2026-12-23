@@ -64,7 +64,7 @@ def _init_worker(progress_q, cfg):
     if cfg.algo == "sac":
         from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
         _MODEL = RecurrentSAC.load(cfg.model_path, device=cfg.device)
-    elif cfg.policy_type == "MAMBA":
+    elif cfg.policy_type in ("MAMBA", "TRANSFORMER"):  # the checkpoint says which network
         from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO
         _MODEL = Mamba2PPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type in ("GRU", "LSTM"):

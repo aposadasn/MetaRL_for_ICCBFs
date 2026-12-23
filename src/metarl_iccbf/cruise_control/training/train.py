@@ -90,7 +90,7 @@ def _resolve_env_cls(env_type: str):
 def train_recurrent(
     *,
     # ---- Model ----
-    model_type: Literal["mamba2", "gru", "lstm"] = "mamba2",
+    model_type: Literal["mamba2", "gru", "lstm", "transformer"] = "mamba2",
 
     # ---- Environment ----
     env_type: Literal["iccbf", "rl_only"] = "iccbf",
@@ -109,6 +109,13 @@ def train_recurrent(
     mamba_d_conv: int | None = None,
     mamba_expand: int | None = None,
     mamba_headdim: int | None = None,
+
+    # ---- Transformer parameters (only used when model_type="transformer") ----
+    tf_d_model: int = 32,
+    tf_layers: int = 1,
+    tf_heads: int = 4,
+    tf_ffn: int = 64,
+    tf_window: int = 41,
 
     # ---- GRU parameters (ignored when model_type="mamba2") ----
     hidden_size: int | None = None,
@@ -223,7 +230,7 @@ def train_recurrent(
     # --------------------------------------------------
     # Naming + logging
     # --------------------------------------------------
-    model_label = {"mamba2": "Mamba2", "gru": "GRU", "lstm": "LSTM"}.get(model_type, model_type)
+    model_label = {"mamba2": "Mamba2", "gru": "GRU", "lstm": "LSTM", "transformer": "Transformer"}.get(model_type, model_type)
     if training_name is None:
         time_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         training_name = f"{model_label}TunedICCBF_CruiseControl_{time_str}"
@@ -251,7 +258,10 @@ def train_recurrent(
             mamba_d_conv=_mamba_d_conv,
             mamba_expand=_mamba_expand,
             mamba_headdim=_mamba_headdim,
-            net_arch=dict(pi=[_nodes] * _layers, vf=[_nodes] * _layers),
+            # Like Mamba2 in everything but the network (model_type="transformer" uses Mamba2's defaults above)
+            **({"tf_d_model": tf_d_model, "tf_layers": tf_layers, "tf_heads": tf_heads, "tf_ffn": tf_ffn,
+                "tf_window": tf_window} if model_type == "transformer" else {}),
+            net_arch={"pi": [_nodes] * _layers, "vf": [_nodes] * _layers},
             activation_fn=activation_fn,
             learning_rate=lr_schedule,
             gamma=_gamma,
@@ -306,6 +316,9 @@ def train_recurrent(
                 mamba_expand=_mamba_expand,
                 mamba_headdim=_mamba_headdim,
             )
+        elif model_type == "transformer":
+            wandb_config.update(tf_d_model=tf_d_model, tf_layers=tf_layers, tf_heads=tf_heads, tf_ffn=tf_ffn,
+                                tf_window=tf_window)
         else:
             wandb_config["hidden_size"] = _hidden_size
 

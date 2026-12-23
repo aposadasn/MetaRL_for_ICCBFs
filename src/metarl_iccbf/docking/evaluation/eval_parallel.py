@@ -40,7 +40,7 @@ _SPEC = None
 class EvalConfig:
     ics_path: str
     model_path: str
-    policy_type: Literal["MLP", "RNN", "GRU", "LSTM", "MAMBA"] = "MLP"
+    policy_type: Literal["MLP", "RNN", "GRU", "LSTM", "MAMBA", "TRANSFORMER"] = "MLP"
     algo: str = "ppo"
 
     dt: float = 0.5
@@ -141,7 +141,7 @@ def _init_worker(progress_q, cfg: EvalConfig):
     if cfg.algo == "sac":
         from metarl_iccbf.recurrent_cleanrl.sac import RecurrentSAC
         _MODEL = RecurrentSAC.load(cfg.model_path, device=cfg.device)
-    elif cfg.policy_type == "MAMBA":
+    elif cfg.policy_type in ("MAMBA", "TRANSFORMER"):  # the checkpoint says which network
         from metarl_iccbf.recurrent_cleanrl.ppo import Mamba2PPO
         _MODEL = Mamba2PPO.load(cfg.model_path, device=cfg.device)
     elif cfg.policy_type in ("GRU", "LSTM"):
@@ -242,7 +242,7 @@ def _evaluate_chunk(args: tuple[np.ndarray, str]) -> str:
 
         step = 0
         for step in range(lenvec):
-            if cfg.policy_type in ("MAMBA", "GRU", "LSTM") or cfg.algo == "sac":
+            if cfg.policy_type in ("MAMBA", "TRANSFORMER", "GRU", "LSTM") or cfg.algo == "sac":
                 action, _ = model.predict(
                     obs,
                     deterministic=cfg.deterministic_policy,

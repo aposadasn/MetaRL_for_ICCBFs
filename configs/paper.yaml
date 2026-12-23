@@ -120,10 +120,15 @@ networks:
     mamba2: {mamba_d_model: 32, mamba_d_state: 8, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 32}
     lstm: {hidden_size: 32}
     gru: {hidden_size: 32}
+    # Sizes for the transformer follow inspection's: d_model as Mamba2's, ffn twice that, one layer (8.7k weights
+    # against Mamba2's 7.2k here, 7.8k in docking). The window is burn_in + 1, so training sees what acting sees.
+    transformer: {tf_d_model: 32, tf_layers: 1, tf_heads: 4, tf_ffn: 64, tf_window: 41}
   docking: &docking_networks
     mamba2: {mamba_d_model: 32, mamba_d_state: 16, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 32}
     lstm: {hidden_size: 64}
     gru: {hidden_size: 64}
+    # A docking episode is 100 steps, so the transformer sees all of it (its cases raise burn_in to 99 to match).
+    transformer: {tf_d_model: 32, tf_layers: 1, tf_heads: 4, tf_ffn: 64, tf_window: 100}
   docking_adv: *docking_networks
   inspection: &inspection_networks
     mamba2: {mamba_d_model: 64, mamba_d_state: 32, mamba_d_conv: 4, mamba_expand: 2, mamba_headdim: 64}
@@ -284,6 +289,19 @@ cases:
   inspection_adv_transformer_ppo:
     {task: inspection_adv, network: transformer, algo: ppo, recipe: inspection_ppo,
      change: {learning_rate: 1.0e-4, target_kl: 0.05}, note: "a transformer in place of Mamba2"}
+  # The same for the other tasks: each copies its Mamba2-PPO case in Table 6 apart from the network.
+  cc_transformer_ppo:
+    {task: cc, network: transformer, algo: ppo, recipe: cc_ppo, change: {batch_size: 7},
+     note: "a transformer in place of Mamba2"}
+  docking_transformer_ppo:
+    {task: docking, network: transformer, algo: ppo, recipe: docking_mamba2_ppo, change: {burn_in: 99},
+     note: "a transformer in place of Mamba2, burn_in 99 so it can see a whole episode"}
+  docking_adv_transformer_ppo:
+    {task: docking_adv, network: transformer, algo: ppo, recipe: docking_mamba2_ppo, change: {burn_in: 99},
+     note: "a transformer in place of Mamba2, burn_in 99 so it can see a whole episode"}
+  inspection_transformer_ppo:
+    {task: inspection, network: transformer, algo: ppo, recipe: inspection_ppo, noise: true,
+     note: "a transformer in place of Mamba2"}
 
   # Optional: the rest of the inspection models, trained with noise.
   inspection_gru_noise:
@@ -334,6 +352,10 @@ retrain:
     - {case: cc_gru_sac_full, why: "Table 6: had half the training steps of its rivals"}
     - {case: docking_adv_mamba2_unfiltered_shaping50, why: "reviewer Q2, Table 8: adversarial docking without the filter, with a reward for progress"}
     - {case: inspection_adv_transformer_ppo, why: "a reviewer asked how a transformer compares with Mamba2"}
+    - {case: cc_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
+    - {case: docking_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
+    - {case: docking_adv_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
+    - {case: inspection_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
   optional:
     - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
@@ -348,12 +370,12 @@ tables:
   main:          # Table 6, tab:coop_uncoop_summary
     # GRU-SAC and Mamba2-SAC (cruise control) and GRU-SAC (docking): the full-length runs. The originals had a half
     # or a quarter of the training steps of their rivals.
-    - {title: Cruise control, cases: [cc_lstm_ppo, cc_lstm_sac, cc_gru_ppo, cc_gru_sac_full, cc_mamba2_ppo, cc_mamba2_sac_full]}
-    - {title: Cooperative docking, cases: [docking_lstm_ppo, docking_lstm_sac, docking_gru_ppo, docking_gru_sac_full, docking_mamba2_ppo, docking_mamba2_sac]}
+    - {title: Cruise control, cases: [cc_lstm_ppo, cc_lstm_sac, cc_gru_ppo, cc_gru_sac_full, cc_mamba2_ppo, cc_mamba2_sac_full, cc_transformer_ppo]}
+    - {title: Cooperative docking, cases: [docking_lstm_ppo, docking_lstm_sac, docking_gru_ppo, docking_gru_sac_full, docking_mamba2_ppo, docking_mamba2_sac, docking_transformer_ppo]}
     # Mamba2-PPO and LSTM-PPO: the models trained with the noise the paper describes (Eq. 27). The others weren't retrained:
     # the two that were barely changed (inspection_mamba2_ppo, inspection_lstm_ppo).
-    - {title: Cooperative inspection, cases: [inspection_lstm_noise, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_noise, inspection_mamba2_sac]}
-    - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
+    - {title: Cooperative inspection, cases: [inspection_lstm_noise, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_noise, inspection_mamba2_sac, inspection_transformer_ppo]}
+    - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, docking_adv_transformer_ppo]}
     - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
   unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter, ...]
     - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered,
@@ -374,13 +396,13 @@ tables:
 
 # File names are the ones paper.tex loads.
 figures:
-  meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
-  meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
-  cc_all_ppo_main.png: {plot: rollouts, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo]}
+  meta_scatter.png: {plot: scatter, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, cc_transformer_ppo, docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, docking_transformer_ppo, inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise, inspection_transformer_ppo]}
+  meta_scatter_adversarial.png: {plot: scatter, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, docking_adv_transformer_ppo, inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
+  cc_all_ppo_main.png: {plot: rollouts, cases: [cc_lstm_ppo, cc_gru_ppo, cc_mamba2_ppo, cc_transformer_ppo]}
   cc_all_sac_main.png: {plot: rollouts, cases: [cc_lstm_sac, cc_gru_sac_full, cc_mamba2_sac_full]}
-  docking_all_ppo_grid.png: {plot: rollouts, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo]}
+  docking_all_ppo_grid.png: {plot: rollouts, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, docking_transformer_ppo]}
   docking_all_sac_grid.png: {plot: rollouts, cases: [docking_lstm_sac, docking_gru_sac_full, docking_mamba2_sac]}
-  docking_all_adversarial_ppo_grid.png: {plot: rollouts, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo]}
-  inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise]}
+  docking_all_adversarial_ppo_grid.png: {plot: rollouts, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, docking_adv_transformer_ppo]}
+  inspection_all_ppo_main.png: {plot: rollouts, cases: [inspection_lstm_noise, inspection_gru_ppo, inspection_mamba2_noise, inspection_transformer_ppo]}
   inspection_all_sac_main.png: {plot: rollouts, cases: [inspection_lstm_sac, inspection_gru_sac, inspection_mamba2_sac]}
   inspection_all_adversarial_ppo_main.png: {plot: rollouts, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}

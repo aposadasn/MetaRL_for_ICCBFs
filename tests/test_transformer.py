@@ -82,10 +82,17 @@ def test_old_models_keep_their_settings():
     assert not any(k.startswith("tf_") for k in lstm._config)
 
 
-def test_case_is_mamba2s_training_with_a_transformer():
+@pytest.mark.parametrize("name, twin", [("inspection_adv_transformer_ppo", "inspection_adv_mamba2_ppo"),
+                                        ("inspection_transformer_ppo", "inspection_mamba2_noise"),
+                                        ("cc_transformer_ppo", "cc_mamba2_ppo"),
+                                        ("docking_transformer_ppo", "docking_mamba2_ppo"),
+                                        ("docking_adv_transformer_ppo", "docking_adv_mamba2_ppo")])
+def test_case_is_mamba2s_training_with_a_transformer(name, twin):
     paper = Paper()
-    tf, mamba = paper["inspection_adv_transformer_ppo"], paper["inspection_adv_mamba2_ppo"]
+    tf, mamba = paper[name], paper[twin]
     assert (tf.task, tf.algo, tf.noise, tf.filter) == (mamba.task, mamba.algo, mamba.noise, mamba.filter)
-    drop = lambda s: {k: v for k, v in s.items() if not k.startswith(("tf_", "mamba_"))}
+    drop = lambda s: {k: v for k, v in s.items() if not k.startswith(("tf_", "mamba_")) and k != "burn_in"}
     assert drop(tf.settings) == drop(mamba.settings)
+    # burn_in only adds history before each training batch; docking raises it so the transformer sees a whole episode
+    assert tf.settings["burn_in"] == (99 if tf.task.family == "docking" else mamba.settings["burn_in"])
     assert tf.settings["tf_layers"] * (tf.settings["tf_window"] - 1) <= tf.settings["burn_in"]

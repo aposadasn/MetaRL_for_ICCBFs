@@ -10,7 +10,7 @@ pytestmark = pytest.mark.slow
 CASES = ["cc_mamba2_ppo", "cc_lstm_ppo", "docking_mamba2_ppo", "docking_adv_gru_ppo", "docking_lstm_sac",
          "docking_lstm_mamba2_settings", "inspection_lstm_ppo", "inspection_adv_mamba2_ppo",
          "docking_adv_lstm_unfiltered", "inspection_mamba2_unfiltered", "inspection_adv_transformer_ppo",
-         "docking_adv_mamba2_unfiltered_shaping50"]
+         "docking_adv_mamba2_unfiltered_shaping50", "cc_transformer_ppo", "docking_adv_transformer_ppo"]
 
 
 @pytest.mark.parametrize("case", CASES)

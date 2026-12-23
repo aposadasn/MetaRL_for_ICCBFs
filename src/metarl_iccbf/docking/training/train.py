@@ -109,6 +109,14 @@ def train_docking_mamba2(
     mamba_expand: int = _CFG.mamba_expand,
     mamba_headdim: int = _CFG.mamba_headdim,
 
+    # ---- Transformer in place of Mamba2: everything else stays as for Mamba2 ----
+    model_type: Literal["mamba2", "transformer"] = "mamba2",
+    tf_d_model: int = 32,
+    tf_layers: int = 1,
+    tf_heads: int = 4,
+    tf_ffn: int = 64,
+    tf_window: int = 100,
+
     # ---- RL hyperparameters ----
     total_episodes: int = 200_000,
     approx_episode_len: int = _CFG.approx_episode_len,
@@ -209,7 +217,7 @@ def train_docking_mamba2(
     # --------------------------------------------------
     if training_name is None:
         time_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        training_name = f"Mamba2TunedICCBF_Docking_{time_str}"
+        training_name = f"{'Transformer' if model_type == 'transformer' else 'Mamba2'}TunedICCBF_Docking_{time_str}"
         # append adversarial tag if adversarial training is enabled
         if adversarial:
             training_name += "_Adversarial"
@@ -229,8 +237,11 @@ def train_docking_mamba2(
             env=train_env,
         )
     else:
+        tf = ({"model_type": "transformer", "tf_d_model": tf_d_model, "tf_layers": tf_layers, "tf_heads": tf_heads,
+               "tf_ffn": tf_ffn, "tf_window": tf_window} if model_type == "transformer" else {})
         model = Mamba2PPO(
             train_env,
+            **tf,
             mamba_d_model=mamba_d_model,
             mamba_d_state=mamba_d_state,
             mamba_d_conv=mamba_d_conv,
@@ -290,6 +301,8 @@ def train_docking_mamba2(
                 "num_env": num_env,
                 "adversarial": adversarial,
                 "use_filter": use_filter,
+                **({"model_type": "transformer", "tf_d_model": tf_d_model, "tf_layers": tf_layers, "tf_heads": tf_heads,
+                    "tf_ffn": tf_ffn, "tf_window": tf_window} if model_type == "transformer" else {}),
             },
             "sync_tensorboard": True,
         }

@@ -37,8 +37,8 @@ def trainer(case: Case):
     kwargs = {**s, "approx_episode_len": s.pop("episode_len"), "dt": case.task.dt}
     kwargs.pop("episode_len", None)
     family = case.task.family
-    if case.network == "transformer" and (family != "inspection" or case.algo != "ppo"):
-        raise PaperError(f"{case.name}: the transformer is only built for inspection with PPO")
+    if case.network == "transformer" and case.algo != "ppo":
+        raise PaperError(f"{case.name}: the transformer is only built for PPO")
     if family == "cc":
         if not case.filter:
             raise PaperError(f"{case.name}: cruise control can't be trained without the filter")
@@ -51,7 +51,10 @@ def trainer(case: Case):
         if case.progress_shaping is not None:
             kwargs["progress_shaping"] = case.progress_shaping
         if case.algo == "ppo":
-            fn = {"mamba2": t.train_docking_mamba2, "lstm": t.train_docking_lstm, "gru": t.train_docking_gru}[case.network]
+            fn = {"mamba2": t.train_docking_mamba2, "transformer": t.train_docking_mamba2,
+                  "lstm": t.train_docking_lstm, "gru": t.train_docking_gru}[case.network]
+            if case.network == "transformer":
+                kwargs["model_type"] = "transformer"
         else:
             fn = t.train_docking_sac
             kwargs["model_type"] = case.network
