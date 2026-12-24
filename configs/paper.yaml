@@ -397,7 +397,6 @@ retrain:
     - {case: inspection_mamba2_sac_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_lstm_sac_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_gru_sac_noise, why: "Table 6: trained without the noise the paper describes"}
-    - {case: docking_gru_mamba2_settings, why: "same question as docking_lstm_mamba2_settings, for GRU"}
 
 tables:
   main:          # Table 6, tab:coop_uncoop_summary
