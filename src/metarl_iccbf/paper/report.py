@@ -41,8 +41,11 @@ def published_text(case: Case, paper: Paper | None = None) -> str:
     """The paper's row for this case. A new case that took an original's place shows the original's row."""
     published, after = case.published, ""
     if not published and paper is not None:
+        # Not for a study that changes the reward or the seed: those runs sit next to the original, not in its place.
         same = [c for c in paper.cases.values() if c.original and c.published and c.task == case.task
-                and (c.network, c.algo) == (case.network, case.algo)]
+                and (c.network, c.algo) == (case.network, case.algo)
+                and (c.progress_shaping, c.violation_penalty, c.settings["seed"])
+                == (case.progress_shaping, case.violation_penalty, case.settings["seed"])]
         if len(same) == 1:
             published, after = same[0].published, " (original model)"
     if not published:
@@ -51,16 +54,25 @@ def published_text(case: Case, paper: Paper | None = None) -> str:
     return f"{mean:g} ± {std:g}, {safe:g}, {'--' if done is None else f'{done:g}'}{after}"
 
 
-LABEL = 17  # width of the model column: "Transformer+PPO" and two spaces
+LABEL = 25  # width of the model column: "Transformer+PPO, seed 2" and two spaces
 
 
-def main_table(paper: Paper) -> tuple[str, str, list[str]]:
+def row_label(case: Case, block: dict) -> str:
+    """The case's network and algorithm, and its seed when the block compares seeds."""
+    if not block.get("show_seed"):
+        return case.label
+    # The original models weren't seeded (seeding.py came later), so their seed doesn't repeat the run.
+    return f"{case.label}, original" if case.original else f"{case.label}, seed {case.settings['seed']}"
+
+
+def main_table(paper: Paper, key: str = "main") -> tuple[str, str, list[str]]:
+    """Table 6, or another table of the same form (key: its name under tables in paper.yaml)."""
     text = [f"{'':{LABEL + 2}}{'fuel':>16}  {'[Q1, Q2, Q3]':24}{'safe %':>8}{'compl. %':>10}{'full cov. %':>13}   paper says (fuel, safe, compl.)"]
     tex = [r"\begin{tabular}{@{}l l r c c c@{}}", r"\hline",
            r"\textbf{Task} & \textbf{Case} & $\boldsymbol{\mu \pm \sigma}$ & $\boldsymbol{[Q_1,\,Q_2,\,Q_3]}$ & "
            r"\textbf{Safe (\%)} & \textbf{Compl.\ (\%)} \\", r"\hline"]
     missing = []
-    for block in paper.tables["main"]:
+    for block in paper.tables[key]:
         cases = [paper[c] for c in block["cases"]]
         found = {c.name: load(c) for c in cases}
         done = [s for s in found.values() if s]
@@ -73,22 +85,23 @@ def main_table(paper: Paper) -> tuple[str, str, list[str]]:
             s = found[c.name]
             if s is None:
                 missing.append(c.name)
-                text.append(f"  {c.label:{LABEL}}{'not evaluated':>16}{'':55}   {published_text(c, paper)}")
-                tex.append(rf"& {c.label} & \tbd & \tbd & \tbd & \tbd \\")
+                text.append(f"  {row_label(c, block):{LABEL}}{'not evaluated':>16}{'':55}   {published_text(c, paper)}")
+                tex.append(rf"& {row_label(c, block)} & \tbd & \tbd & \tbd & \tbd \\")
                 continue
             f = s["fuel"]
             best = lambda k: float(sig(f[k])) == low[k]
             top = lambda k: s[k] is not None and float(sig(s[k])) == high[k]
             quartiles = f"[{sig(f['q1'])}, {sig(f['q2'])}, {sig(f['q3'])}]"
-            text.append(f"  {c.label:{LABEL}}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}  {quartiles:24}"
+            text.append(f"  {row_label(c, block):{LABEL}}{sig(f['mean']) + ' ± ' + sig(f['std']):>16}  {quartiles:24}"
                         f"{pct(s['safe_pct']):>8}{pct(s['completion_pct']):>10}{pct(s['full_coverage_pct']):>13}   {published_text(c, paper)}")
             mean = bold(rf"{sig(f['mean'])} \pm {sig(f['std'])}", best("mean"))
             qs = r",\,".join(bold(sig(f[k]), best(k)) for k in ("q1", "q2", "q3"))
             compl = "--" if s["completion_pct"] is None else f"${bold(pct(s['completion_pct']), top('completion_pct'))}$"
-            tex.append(rf"& {c.label} & ${mean}$ & $[{qs}]$ & ${bold(pct(s['safe_pct']), top('safe_pct'))}$ & {compl} \\")
+            tex.append(rf"& {row_label(c, block)} & ${mean}$ & $[{qs}]$ & ${bold(pct(s['safe_pct']), top('safe_pct'))}$ & {compl} \\")
         tex.append(r"\hline")
-    text += ["", "The paper's inspection 'safe' values are really the share of episodes with full coverage, so",
-             "compare them with 'full cov. %'."]
+    if key == "main":
+        text += ["", "The paper's inspection 'safe' values are really the share of episodes with full coverage, so",
+                 "compare them with 'full cov. %'."]
     return "\n".join(text), "\n".join(tex + [r"\end{tabular}"]), missing
 
 
@@ -280,6 +293,8 @@ def report(paper: Paper, figures: bool = True) -> None:
     (REPORT / "figures").mkdir(parents=True, exist_ok=True)
     missing: set[str] = set()
     for name, title, build in (("main", "Table 6: all models", main_table),
+                               ("docking_study", "Why only Mamba2 docks: a progress reward, and other seeds",
+                                lambda p: main_table(p, "docking_study")),
                                ("unfiltered", "Table 8: Mamba2 with and without the filter", unfiltered_table),
                                ("margin", "Table 9: with and without the inter-sample margin", margin_table),
                                ("timing", "Table 10: time of a guidance step", timing_table)):

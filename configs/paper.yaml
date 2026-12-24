@@ -289,6 +289,29 @@ cases:
   inspection_adv_transformer_ppo:
     {task: inspection_adv, network: transformer, algo: ppo, recipe: inspection_ppo,
      change: {learning_rate: 1.0e-4, target_kl: 0.05}, note: "a transformer in place of Mamba2"}
+  # Why does only Mamba2-PPO learn to dock (cooperative, with the filter)? Docking pays 0.01 once, against up to
+  # 0.02 of fuel every step, so the others settle on staying safe without docking. (1) The four PPO networks, each
+  # with its Table 6 settings, with the progress reward that made unfiltered docking work (50). (2) Mamba2 again
+  # with two other seeds: is its docking repeatable?
+  docking_lstm_shaping50:
+    {task: docking, network: lstm, algo: ppo, recipe: docking_lstm_gru_ppo, progress_shaping: 50.0,
+     note: "progress reward 50"}
+  docking_gru_shaping50:
+    {task: docking, network: gru, algo: ppo, recipe: docking_lstm_gru_ppo, change: {lr_type: D},
+     progress_shaping: 50.0, note: "progress reward 50"}
+  docking_mamba2_shaping50:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, progress_shaping: 50.0,
+     note: "progress reward 50"}
+  docking_transformer_shaping50:
+    {task: docking, network: transformer, algo: ppo, recipe: docking_mamba2_ppo, change: {burn_in: 99},
+     progress_shaping: 50.0, note: "progress reward 50"}
+  docking_mamba2_seed1:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, change: {seed: 1},
+     note: "docking_mamba2_ppo's training with seed 1"}
+  docking_mamba2_seed2:
+    {task: docking, network: mamba2, algo: ppo, recipe: docking_mamba2_ppo, change: {seed: 2},
+     note: "docking_mamba2_ppo's training with seed 2"}
+
   # The same for the other tasks: each copies its Mamba2-PPO case in Table 6 apart from the network.
   cc_transformer_ppo:
     {task: cc, network: transformer, algo: ppo, recipe: cc_ppo, change: {batch_size: 7},
@@ -356,6 +379,12 @@ retrain:
     - {case: docking_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
     - {case: docking_adv_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
     - {case: inspection_transformer_ppo, why: "Table 6: a transformer against Mamba2"}
+    - {case: docking_mamba2_seed1, why: "is Mamba2's docking repeatable?"}
+    - {case: docking_mamba2_seed2, why: "is Mamba2's docking repeatable?"}
+    - {case: docking_mamba2_shaping50, why: "do the others dock with a progress reward?"}
+    - {case: docking_lstm_shaping50, why: "do the others dock with a progress reward?"}
+    - {case: docking_gru_shaping50, why: "do the others dock with a progress reward?"}
+    - {case: docking_transformer_shaping50, why: "do the others dock with a progress reward?"}
   optional:
     - {case: inspection_gru_noise, why: "Table 6: trained without the noise the paper describes"}
     - {case: inspection_adv_mamba2_noise, why: "Table 6: trained without the noise the paper describes"}
@@ -377,6 +406,11 @@ tables:
     - {title: Cooperative inspection, cases: [inspection_lstm_noise, inspection_lstm_sac, inspection_gru_ppo, inspection_gru_sac, inspection_mamba2_noise, inspection_mamba2_sac, inspection_transformer_ppo]}
     - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, docking_adv_transformer_ppo]}
     - {title: Adversarial inspection, cases: [inspection_adv_lstm_ppo, inspection_adv_gru_ppo, inspection_adv_mamba2_ppo, inspection_adv_transformer_ppo]}
+  docking_study:   # cooperative docking, with the filter: why only Mamba2-PPO docks
+    - {title: Original reward, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, docking_transformer_ppo]}
+    - {title: Progress reward 50, cases: [docking_lstm_shaping50, docking_gru_shaping50, docking_mamba2_shaping50,
+                                          docking_transformer_shaping50]}
+    - {title: Mamba2 seeds, show_seed: true, cases: [docking_mamba2_ppo, docking_mamba2_seed1, docking_mamba2_seed2]}
   unfiltered:    # Table 8, tab:unfiltered: [with filter, without filter, ...]
     - {title: Cooperative docking, cases: [docking_mamba2_ppo, docking_mamba2_unfiltered,
                                            docking_mamba2_unfiltered_shaping10, docking_mamba2_unfiltered_shaping50]}
