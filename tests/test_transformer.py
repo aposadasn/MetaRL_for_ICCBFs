@@ -84,6 +84,7 @@ def test_old_models_keep_their_settings():
 
 @pytest.mark.parametrize("name, twin", [("inspection_adv_transformer_ppo", "inspection_adv_mamba2_ppo"),
                                         ("inspection_transformer_ppo", "inspection_mamba2_noise"),
+                                        ("inspection_adv_transformer_noise", "inspection_adv_mamba2_noise"),
                                         ("cc_transformer_ppo", "cc_mamba2_ppo"),
                                         ("docking_transformer_ppo", "docking_mamba2_ppo"),
                                         ("docking_adv_transformer_ppo", "docking_adv_mamba2_ppo")])
