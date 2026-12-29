@@ -293,7 +293,7 @@ def report(paper: Paper, figures: bool = True) -> None:
     (REPORT / "figures").mkdir(parents=True, exist_ok=True)
     missing: set[str] = set()
     for name, title, build in (("main", "Table 6: all models", main_table),
-                               ("docking_study", "Why only Mamba2 docks: a progress reward, and other seeds",
+                               ("docking_study", "Docking: the effect of the reward and of the seed",
                                 lambda p: main_table(p, "docking_study")),
                                ("unfiltered", "Table 8: Mamba2 with and without the filter", unfiltered_table),
                                ("margin", "Table 9: with and without the inter-sample margin", margin_table),

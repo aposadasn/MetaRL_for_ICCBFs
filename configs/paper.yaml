@@ -409,7 +409,7 @@ tables:
     - {title: Cooperative inspection, cases: [inspection_lstm_noise, inspection_lstm_sac, inspection_gru_noise, inspection_gru_sac, inspection_mamba2_noise, inspection_mamba2_sac, inspection_transformer_ppo]}
     - {title: Adversarial docking, cases: [docking_adv_lstm_ppo, docking_adv_gru_ppo, docking_adv_mamba2_ppo, docking_adv_transformer_ppo]}
     - {title: Adversarial inspection, cases: [inspection_adv_lstm_noise, inspection_adv_gru_noise, inspection_adv_mamba2_noise, inspection_adv_transformer_noise]}
-  docking_study:   # cooperative docking, with the filter: why only Mamba2-PPO docks
+  docking_study:   # cooperative docking, with the filter: the effect of the reward and of the seed
     - {title: Original reward, cases: [docking_lstm_ppo, docking_gru_ppo, docking_mamba2_ppo, docking_transformer_ppo]}
     - {title: Progress reward 50, cases: [docking_lstm_shaping50, docking_gru_shaping50, docking_mamba2_shaping50,
                                           docking_transformer_shaping50]}
