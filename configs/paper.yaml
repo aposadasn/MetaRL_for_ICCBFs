@@ -353,9 +353,6 @@ cases:
     {task: cc, network: gru, algo: sac, recipe: cc_sac}
   docking_gru_sac_full:
     {task: docking, network: gru, algo: sac, recipe: docking_sac}
-  # Optional: the GRU version of docking_lstm_mamba2_settings.
-  docking_gru_mamba2_settings:
-    {task: docking, network: gru, algo: ppo, recipe: docking_mamba2_ppo}
 
 # What `./run todo` lists and `./run auto` trains, most important first.
 retrain:
